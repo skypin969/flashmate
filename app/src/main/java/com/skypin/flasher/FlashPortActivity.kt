@@ -24,6 +24,9 @@ class FlashPortActivity : FlasherBase() {
     @Volatile private var portRoot = PortRoot.NONE
     @Volatile private var portToRecovery = false
 
+    /** Hasil pemeriksaan file .bat paket. Null kalau sudah cocok. Dihitung saat folder dibaca, bukan di layar utama. */
+    @Volatile private var portBatProblem: String? = null
+
     private lateinit var romInfo: TextView
     private lateinit var checkText: TextView
     private lateinit var ujiToggle: NeonToggle
@@ -59,7 +62,9 @@ class FlashPortActivity : FlasherBase() {
     private fun loadPortFolder(tree: Uri) {
         runTask(tr("Baca folder paket port", "Read the port package folder")) {
             runCatching { contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            portSrc = SafRomSource(contentResolver, tree)
+            val src = SafRomSource(contentResolver, tree)
+            portBatProblem = checkPortBat(src)
+            portSrc = src
             portName = tree.lastPathSegment ?: "folder"
             runOnUiThread { refreshPortCheck() }
         }
@@ -82,15 +87,26 @@ class FlashPortActivity : FlasherBase() {
         romInfo.text = tr("Folder: $portName", "Folder: $portName")
         val need = requiredPortFiles(portRoot)
         val missing = need.filter { !src.exists(it) }
-        if (missing.isEmpty()) {
-            checkText.text = tr("Semua ${need.size} file yang dibutuhkan ada.", "All ${need.size} required files are present.")
+        val batProblem = portBatProblem
+        if (missing.isEmpty() && batProblem == null) {
+            checkText.text = tr(
+                "Semua ${need.size} file yang dibutuhkan ada. File .bat cocok untuk $PORT_PRODUCT dan punya pertanyaan (Ada pilihan).",
+                "All ${need.size} required files are present. The .bat file matches $PORT_PRODUCT and has questions (with choices)."
+            )
             checkText.setTextColor(p.okText)
         } else {
-            val head = tr("File tidak lengkap, JALANKAN dimatikan. Yang hilang:", "Files are incomplete, RUN is off. Missing:")
-            checkText.text = head + "\n" + missing.joinToString("\n")
+            val parts = ArrayList<String>()
+            if (missing.isNotEmpty()) {
+                val head = tr("File tidak lengkap, JALANKAN dimatikan. Yang hilang:", "Files are incomplete, RUN is off. Missing:")
+                parts.add(head + "\n" + missing.joinToString("\n"))
+            }
+            if (batProblem != null) {
+                parts.add(batProblem + "\n" + tr("JALANKAN dimatikan.", "RUN is off."))
+            }
+            checkText.text = parts.joinToString("\n\n")
             checkText.setTextColor(p.warnText)
         }
-        setRunEnabled(missing.isEmpty())
+        setRunEnabled(missing.isEmpty() && batProblem == null)
     }
 
     private fun setRunEnabled(on: Boolean) {
@@ -206,6 +222,10 @@ class FlashPortActivity : FlasherBase() {
         val root = portRoot
         val wipe = portWipe
         val toRecovery = portToRecovery
+        portBatProblem?.let {
+            alert(it)
+            return
+        }
         val missing = requiredPortFiles(root).filter { !src.exists(it) }
         if (missing.isNotEmpty()) {
             alert(tr("File tidak lengkap:", "Files are incomplete:") + "\n" + missing.joinToString("\n"))
