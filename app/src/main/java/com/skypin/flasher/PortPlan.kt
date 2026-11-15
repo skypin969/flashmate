@@ -36,9 +36,6 @@ val PORT_PARTS: List<Pair<String, String>> = listOf(
     "vbmeta_vendor" to "images/vbmeta_vendor.img"
 )
 
-/** Gambar super. Dikirim setelah 27 partisi di atas, sama seperti di .bat. */
-const val PORT_SUPER_FILE = "images/super.img"
-
 /** Pilihan root. Angka 1 sampai 4 sama dengan menu di .bat. File yang dipilih ditulis ke partisi init_boot. */
 enum class PortRoot(val number: Int, val file: String, private val nameId: String, private val nameEn: String) {
     KSU(1, "images/ksu.img", "KernelSu Next", "KernelSu Next"),
@@ -68,8 +65,9 @@ object PortSettings {
 /** Nama partisi yang harus ada di perangkat: 27 partisi, super, dan init_boot. */
 fun portPartNames(): List<String> = PORT_PARTS.map { it.first } + listOf("super", "init_boot")
 
-/** File yang harus ada di folder paket untuk pilihan root ini. */
-fun requiredPortFiles(root: PortRoot): List<String> = PORT_PARTS.map { it.second } + PORT_SUPER_FILE + root.file
+/** File yang harus ada di folder paket: 27 gambar, super (namanya dibaca dari .bat), dan gambar root. */
+fun requiredPortFiles(root: PortRoot, superFile: String?): List<String> =
+    PORT_PARTS.map { it.second } + listOfNotNull(superFile) + root.file
 
 /** Ukuran setiap partisi dari perangkat. Nilai null berarti ukurannya tidak terbaca. */
 fun readPortSizes(fb: Fastboot): Map<String, Long?> = portPartNames().associateWith { portPartitionSize(fb, it) }
@@ -112,6 +110,7 @@ fun expandedSize(src: RomSource, file: String): Long {
  * Rencana flash ROM port. Langkahnya tetap dan mengikuti urutan DragonX_Installer.bat.
  * Ditambah pemeriksaan yang tidak ada di .bat: file harus ada, dan ukuran hasil bentangan harus muat di partisi.
  * Jika errors tidak kosong, rencana tidak boleh dijalankan.
+ * superFile adalah nama file super yang dibaca dari .bat (misalnya images/super.img).
  */
 fun buildPortPlan(
     src: RomSource,
@@ -119,7 +118,8 @@ fun buildPortPlan(
     wipe: Boolean,
     root: PortRoot,
     romName: String,
-    partSizes: Map<String, Long?>
+    partSizes: Map<String, Long?>,
+    superFile: String
 ): RomPlan {
     val errors = ArrayList<String>()
     val notes = ArrayList<String>()
@@ -136,7 +136,7 @@ fun buildPortPlan(
     val steps = ArrayList<Step>()
     steps.add(Step.SetActive("a"))
     for ((part, file) in PORT_PARTS) steps.add(Step.Flash(part, file, true, false))
-    steps.add(Step.Flash("super", PORT_SUPER_FILE, true, false))
+    steps.add(Step.Flash("super", superFile, true, false))
     steps.add(Step.Flash("init_boot", root.file, true, false))
     if (wipe) {
         // Seperti .bat, erase tidak menghentikan proses. Jika gagal, hanya dicatat di log.
@@ -169,7 +169,7 @@ fun buildPortPlan(
                     "${s.file} (${human(need)}) is larger than partition ${s.part} (${human(limit)})."
                 )
             )
-        } else if (s.file == PORT_SUPER_FILE) {
+        } else if (s.file == superFile) {
             notes.add(
                 tr(
                     "super: hasil bentangan ${human(need)}, partisi ${human(limit)}.",
