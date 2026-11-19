@@ -362,7 +362,7 @@ private fun crcMismatches(src: RomSource, steps: List<Step>, dev: DeviceInfo): L
 fun describePlan(p: RomPlan, src: RomSource): String {
     val sb = StringBuilder()
     sb.append(tr("Paket: ", "Package: ")).append(p.rom).append('\n')
-    sb.append("Script: ").append(p.script).append('\n')
+    sb.append(tr("Skrip: ", "Script: ")).append(p.script).append('\n')
     sb.append(tr("Perangkat: ", "Device: ")).append(p.device.product).append(" (serial ").append(p.device.serial).append(")\n")
     if (p.errors.isNotEmpty()) {
         sb.append(tr("\nTIDAK BISA DIJALANKAN:\n", "\nCANNOT RUN:\n"))

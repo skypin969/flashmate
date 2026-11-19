@@ -390,7 +390,7 @@ abstract class FlasherBase : Activity() {
             } catch (e: PermissionPendingException) {
                 log(tr("Menunggu izin USB. Setujui popup yang muncul.", "Waiting for USB permission. Approve the popup."))
             } catch (e: Exception) {
-                log("ERROR: ${e.javaClass.simpleName}: ${e.message}")
+                log(tr("GALAT: ", "ERROR: ") + "${e.javaClass.simpleName}: ${e.message}")
             } finally {
                 busy = false
                 runCatching { marker.delete() }
