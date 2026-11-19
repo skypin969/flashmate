@@ -74,9 +74,9 @@ class SafRomSource(private val cr: ContentResolver, private val tree: Uri) : Rom
     override fun size(path: String): Long = index[path]?.second ?: 0L
 
     override fun open(path: String): InputStream {
-        val id = index[path]?.first ?: throw FastbootException("Berkas tidak ada di paket: $path")
+        val id = index[path]?.first ?: throw FastbootException(tr("Berkas tidak ada di paket: $path", "File is not in the package: $path"))
         val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-        return cr.openInputStream(uri) ?: throw FastbootException("Tidak bisa membuka $path")
+        return cr.openInputStream(uri) ?: throw FastbootException(tr("Tidak bisa membuka $path", "Cannot open $path"))
     }
 
     override fun readText(path: String): String? =
@@ -89,30 +89,30 @@ sealed class Step {
 
     /** erase biasa. checked = script menghentikan proses jika gagal. */
     class Erase(val part: String, val checked: Boolean) : Step() {
-        override fun describe(): String = "Hapus partisi $part"
+        override fun describe(): String = tr("Hapus partisi $part", "Erase partition $part")
     }
 
     /** Blok script: erase hanya jika tipe partisi termasuk [types], yaitu tipe yang diperiksa script (raw, ext4). */
     class EraseIfRawOrExt4(val part: String, val types: MutableSet<String>) : Step() {
         override fun describe(): String =
-            "Hapus partisi $part (hanya jika tipenya ${types.sorted().joinToString(" atau ")})"
+            tr("Hapus partisi $part (hanya jika tipenya ${types.sorted().joinToString(" atau ")})", "Erase partition $part (only if its type is ${types.sorted().joinToString(" or ")})")
     }
 
     class Flash(val part: String, val file: String, val checked: Boolean, val onlyIfCrc: Boolean) : Step() {
         override fun describe(): String =
-            "Tulis $part dari $file" + if (onlyIfCrc) " (hanya jika CRC aktif)" else ""
+            tr("Tulis $part dari $file", "Write $part from $file") + if (onlyIfCrc) tr(" (hanya jika CRC aktif)", " (only if CRC is on)") else ""
     }
 
     class SetActive(val slot: String) : Step() {
-        override fun describe(): String = "Pilih slot aktif $slot"
+        override fun describe(): String = tr("Pilih slot aktif $slot", "Set active slot $slot")
     }
 
     class Oem(val cmd: String) : Step() {
-        override fun describe(): String = "Perintah oem $cmd"
+        override fun describe(): String = tr("Perintah oem $cmd", "OEM command $cmd")
     }
 
     class Reboot(val checked: Boolean) : Step() {
-        override fun describe(): String = "Reboot perangkat"
+        override fun describe(): String = tr("Reboot perangkat", "Reboot device")
     }
 }
 
@@ -229,30 +229,30 @@ fun listScripts(src: RomSource): List<String> = ROM_SCRIPTS.filter { src.exists(
 /** Membuat rencana. Jika errors tidak kosong, rencana tidak boleh dijalankan. */
 fun buildPlan(src: RomSource, script: String, dev: DeviceInfo, rom: String): RomPlan {
     val text = src.readText(script)
-        ?: return RomPlan(script, rom, emptyList(), listOf("Script $script tidak ditemukan"), dev)
+        ?: return RomPlan(script, rom, emptyList(), listOf(tr("Script $script tidak ditemukan", "Script $script not found")), dev)
     val parsed = parseScript(text)
     val errors = ArrayList<String>()
-    for (line in parsed.errors) errors.add("Baris script tidak dikenali: $line")
+    for (line in parsed.errors) errors.add(tr("Baris script tidak dikenali: $line", "Unknown script line: $line"))
 
     val pattern = parsed.productRegex
     if (pattern == null) {
-        errors.add("Script tidak punya pengecekan codename, flash diblokir")
+        errors.add(tr("Script tidak punya pengecekan codename, flash diblokir", "The script has no codename check, so flash is blocked"))
     } else if (dev.product.isBlank()) {
-        errors.add("Codename perangkat tidak terbaca, flash diblokir")
+        errors.add(tr("Codename perangkat tidak terbaca, flash diblokir", "Device codename could not be read, so flash is blocked"))
     } else if (!Regex(pattern).matches("product: ${dev.product}")) {
-        errors.add("Codename tidak cocok: paket untuk '$pattern', perangkat '${dev.product}'")
+        errors.add(tr("Codename tidak cocok: paket untuk '$pattern', perangkat '${dev.product}'", "Codename does not match: package is for '$pattern', device is '${dev.product}'"))
     }
 
     val curAnti = src.readText("images/anti_version.txt")?.trim()?.toLongOrNull() ?: 0L
     if (dev.anti > curAnti) {
-        errors.add("Antirollback perangkat (${dev.anti}) lebih tinggi dari paket ($curAnti), flash diblokir")
+        errors.add(tr("Antirollback perangkat (${dev.anti}) lebih tinggi dari paket ($curAnti), flash diblokir", "Device antirollback (${dev.anti}) is higher than the package ($curAnti), so flash is blocked"))
     }
 
     val steps = ArrayList<Step>()
     for (s in parsed.steps) {
         if (s is Step.Flash) {
             if (s.onlyIfCrc && !dev.crc) continue
-            if (!src.exists(s.file)) errors.add("File ${s.file} untuk ${s.part} tidak ada di paket")
+            if (!src.exists(s.file)) errors.add(tr("File ${s.file} untuk ${s.part} tidak ada di paket", "File ${s.file} for ${s.part} is not in the package"))
         }
         steps.add(s)
     }
@@ -264,12 +264,12 @@ fun buildPlan(src: RomSource, script: String, dev: DeviceInfo, rom: String): Rom
     if (dev.crc && errors.isEmpty() && steps.any { it is Step.Flash && it.onlyIfCrc }) {
         val bad = crcMismatches(src, steps, dev)
         if (bad.isEmpty()) {
-            notes.add("Pemotongan file cocok dengan daftar pemeriksa CRC paket (batas perangkat ${human(dev.maxDownload)}). Daftar dikirim, bootloader ikut memeriksa.")
+            notes.add(tr("Pemotongan file cocok dengan daftar pemeriksa CRC paket (batas perangkat ${human(dev.maxDownload)}). Daftar dikirim, bootloader ikut memeriksa.", "File splitting matches the package CRC check list (device limit ${human(dev.maxDownload)}). The list is sent, and the bootloader checks it too."))
         } else {
             finalSteps = steps.filterNot { it is Step.Flash && it.onlyIfCrc }
-            notes.add("PERINGATAN: daftar pemeriksa CRC paket TIDAK dikirim ke perangkat, karena pemotongan file dengan batas perangkat ini (${human(dev.maxDownload)}) tidak cocok dengan daftar itu:")
+            notes.add(tr("PERINGATAN: daftar pemeriksa CRC paket TIDAK dikirim ke perangkat, karena pemotongan file dengan batas perangkat ini (${human(dev.maxDownload)}) tidak cocok dengan daftar itu:", "WARNING: the package CRC check list is NOT sent to the device, because file splitting at this device limit (${human(dev.maxDownload)}) does not match that list:"))
             for (b in bad) notes.add("  $b")
-            notes.add("Akibatnya bootloader tidak memeriksa setiap bagian saat flash. Flash tetap berjalan dengan batas perangkat. Isi file sudah diperiksa aplikasi sebelum flash, tetapi tidak diperiksa lagi saat dikirim.")
+            notes.add(tr("Akibatnya bootloader tidak memeriksa setiap bagian saat flash. Flash tetap berjalan dengan batas perangkat. Isi file sudah diperiksa aplikasi sebelum flash, tetapi tidak diperiksa lagi saat dikirim.", "As a result, the bootloader does not check each part during flash. The flash still runs with the device limit. The app checked the file contents before flashing, but they are not checked again when sent."))
         }
     }
     return RomPlan(script, rom, finalSteps, errors, dev, notes)
@@ -352,8 +352,8 @@ private fun crcMismatches(src: RomSource, steps: List<Step>, dev: DeviceInfo): L
             }
         }
         if (count != expected && reported.add(s.file)) {
-            val mine = if (count < 0) "tidak bisa dihitung" else "$count bagian"
-            out.add("${s.file}: daftar paket $expected bagian, perangkat ini $mine")
+            val mine = if (count < 0) tr("tidak bisa dihitung", "could not be counted") else tr("$count bagian", "$count parts")
+            out.add(tr("${s.file}: daftar paket $expected bagian, perangkat ini $mine", "${s.file}: package list has $expected parts, this device: $mine"))
         }
     }
     return out
@@ -361,18 +361,18 @@ private fun crcMismatches(src: RomSource, steps: List<Step>, dev: DeviceInfo): L
 
 fun describePlan(p: RomPlan, src: RomSource): String {
     val sb = StringBuilder()
-    sb.append("Paket: ").append(p.rom).append('\n')
+    sb.append(tr("Paket: ", "Package: ")).append(p.rom).append('\n')
     sb.append("Script: ").append(p.script).append('\n')
-    sb.append("Perangkat: ").append(p.device.product).append(" (serial ").append(p.device.serial).append(")\n")
+    sb.append(tr("Perangkat: ", "Device: ")).append(p.device.product).append(" (serial ").append(p.device.serial).append(")\n")
     if (p.errors.isNotEmpty()) {
-        sb.append("\nTIDAK BISA DIJALANKAN:\n")
+        sb.append(tr("\nTIDAK BISA DIJALANKAN:\n", "\nCANNOT RUN:\n"))
         for (e in p.errors) sb.append("- ").append(e).append('\n')
     }
     if (p.notes.isNotEmpty()) {
-        sb.append("\nCATATAN:\n")
+        sb.append(tr("\nCATATAN:\n", "\nNOTES:\n"))
         for (n in p.notes) sb.append(n).append('\n')
     }
-    sb.append("\nLangkah (").append(p.steps.size).append("):\n")
+    sb.append(tr("\nLangkah (", "\nSteps (")).append(p.steps.size).append("):\n")
     var total = 0L
     p.steps.forEachIndexed { i, s ->
         sb.append(i + 1).append(". ").append(s.describe())
@@ -383,7 +383,7 @@ fun describePlan(p: RomPlan, src: RomSource): String {
         }
         sb.append('\n')
     }
-    sb.append("\nTotal file yang dikirim: ").append(human(total)).append('\n')
+    sb.append(tr("\nTotal file yang dikirim: ", "\nTotal files to send: ")).append(human(total)).append('\n')
     return sb.toString()
 }
 
@@ -400,16 +400,16 @@ fun runPlan(fb: Fastboot, src: RomSource, plan: RomPlan, dry: Boolean, log: (Str
             is Step.EraseIfRawOrExt4 -> {
                 val t = fb.getvar("partition-type:${step.part}") ?: ""
                 if (t !in step.types) {
-                    log("$tag Partisi ${step.part} bertipe '$t', tidak dihapus")
+                    log(tr("$tag Partisi ${step.part} bertipe '$t', tidak dihapus", "$tag Partition ${step.part} has type '$t', not erased"))
                 } else if (dry) {
-                    log("$tag [UJI] ${step.describe()} (tipe $t)")
+                    log(tr("$tag [UJI] ${step.describe()} (tipe $t)", "$tag [TEST] ${step.describe()} (type $t)"))
                 } else {
-                    guarded(true, "$tag ${step.describe()} (tipe $t)", log) { fb.erase(step.part) }
+                    guarded(true, tr("$tag ${step.describe()} (tipe $t)", "$tag ${step.describe()} (type $t)"), log) { fb.erase(step.part) }
                 }
             }
             is Step.Erase -> {
                 if (dry) {
-                    log("$tag [UJI] ${step.describe()}")
+                    log(tr("$tag [UJI] ${step.describe()}", "$tag [TEST] ${step.describe()}"))
                 } else {
                     guarded(step.checked, "$tag ${step.describe()}", log) { fb.erase(step.part) }
                 }
@@ -417,7 +417,7 @@ fun runPlan(fb: Fastboot, src: RomSource, plan: RomPlan, dry: Boolean, log: (Str
             is Step.Flash -> {
                 val size = src.size(step.file)
                 if (dry) {
-                    log("$tag [UJI] ${step.describe()} (${human(size)})")
+                    log(tr("$tag [UJI] ${step.describe()} (${human(size)})", "$tag [TEST] ${step.describe()} (${human(size)})"))
                     flashImage(fb, ImageSrc(size) { src.open(step.file) }, step.part, dev.maxDownload, true) { m ->
                         log(m)
                     }
@@ -432,7 +432,7 @@ fun runPlan(fb: Fastboot, src: RomSource, plan: RomPlan, dry: Boolean, log: (Str
             }
             is Step.SetActive -> {
                 if (dry) {
-                    log("$tag [UJI] ${step.describe()}")
+                    log(tr("$tag [UJI] ${step.describe()}", "$tag [TEST] ${step.describe()}"))
                 } else {
                     // Gagal = berhenti sebelum oem cdms dan reboot. current-slot belum berubah sebelum reboot, jadi tidak dicek di sini.
                     guarded(true, "$tag ${step.describe()}", log) { fb.setActive(step.slot) }
@@ -440,21 +440,21 @@ fun runPlan(fb: Fastboot, src: RomSource, plan: RomPlan, dry: Boolean, log: (Str
             }
             is Step.Oem -> {
                 if (dry) {
-                    log("$tag [UJI] ${step.describe()}")
+                    log(tr("$tag [UJI] ${step.describe()}", "$tag [TEST] ${step.describe()}"))
                 } else {
                     guarded(false, "$tag ${step.describe()}", log) { fb.oem(step.cmd) }
                 }
             }
             is Step.Reboot -> {
                 if (dry) {
-                    log("$tag [UJI] ${step.describe()}")
+                    log(tr("$tag [UJI] ${step.describe()}", "$tag [TEST] ${step.describe()}"))
                 } else {
                     guarded(step.checked, "$tag ${step.describe()}", log) { fb.reboot() }
                 }
             }
         }
     }
-    log(if (dry) "Mode uji selesai. Tidak ada data yang dikirim ke perangkat." else "Semua langkah selesai.")
+    log(if (dry) tr("Mode uji selesai. Tidak ada data yang dikirim ke perangkat.", "Test mode finished. No data was sent to the device.") else tr("Semua langkah selesai.", "All steps finished."))
 }
 
 private fun guarded(checked: Boolean, label: String, log: (String) -> Unit, block: () -> Unit) {
@@ -463,8 +463,8 @@ private fun guarded(checked: Boolean, label: String, log: (String) -> Unit, bloc
         block()
         log("   OK")
     } catch (e: FastbootException) {
-        if (checked) throw FastbootException("$label GAGAL: ${e.message}")
-        log("   Gagal, dilewati (script asli juga tidak mengecek langkah ini): ${e.message}")
+        if (checked) throw FastbootException(tr("$label GAGAL: ${e.message}", "$label FAILED: ${e.message}"))
+        log(tr("   Gagal, dilewati (script asli juga tidak mengecek langkah ini): ${e.message}", "   Failed, skipped (the original script does not check this step either): ${e.message}"))
     }
 }
 
@@ -481,11 +481,11 @@ fun flashImage(
     dry: Boolean,
     log: (String) -> Unit
 ) {
-    if (img.size <= 0L) throw FastbootException("Ukuran file untuk $part tidak terbaca")
+    if (img.size <= 0L) throw FastbootException(tr("Ukuran file untuk $part tidak terbaca", "File size for $part could not be read"))
     val map = SparseImage.scan(img)
 
     if (!map.isSparse && img.size <= maxDl) {
-        log("   1 bagian, dikirim apa adanya (${human(img.size)})")
+        log(tr("   1 bagian, dikirim apa adanya (${human(img.size)})", "   1 part, sent as is (${human(img.size)})"))
         if (dry) return
         img.open().use { ins -> fb.download(img.size, ins) }
         fb.flash(part)
@@ -493,13 +493,13 @@ fun flashImage(
     }
 
     val parts = SparseImage.planParts(map, maxDl)
-    log("   ${parts.size} bagian, batas tiap bagian ${human(maxDl)}")
+    log(tr("   ${parts.size} bagian, batas tiap bagian ${human(maxDl)}", "   ${parts.size} parts, limit per part ${human(maxDl)}"))
     if (dry) return
 
     val src = SourceReader(img.open())
     try {
         parts.forEachIndexed { i, p ->
-            log("   Kirim bagian ${i + 1}/${parts.size} (${human(p.size)})")
+            log(tr("   Kirim bagian ${i + 1}/${parts.size} (${human(p.size)})", "   Sending part ${i + 1}/${parts.size} (${human(p.size)})"))
             fb.download(p.size, PartStream(p, src))
             fb.flash(part)
         }

@@ -17,8 +17,6 @@
         </activity>
         <activity android:name=".FlashImgActivity" android:exported="false" />
         <activity android:name=".FlashRomActivity" android:exported="false" />
-        <activity android:name=".FlashPortActivity" android:exported="false" />
-        <activity android:name=".FlashPortMenuActivity" android:exported="false" />
         <activity
             android:name=".AdbSideloadActivity"
             android:exported="false"

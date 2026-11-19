@@ -38,10 +38,10 @@ class Fastboot(private val conn: UsbDeviceConnection, private val iface: UsbInte
                 o = ep
             }
         }
-        if (i == null || o == null) throw FastbootException("Interface fastboot tidak punya endpoint bulk")
+        if (i == null || o == null) throw FastbootException(tr("Interface fastboot tidak punya endpoint bulk", "The fastboot interface has no bulk endpoint"))
         epIn = i
         epOut = o
-        if (!conn.claimInterface(iface, true)) throw FastbootException("Gagal mengklaim interface USB")
+        if (!conn.claimInterface(iface, true)) throw FastbootException(tr("Gagal mengklaim interface USB", "Could not claim the USB interface"))
     }
 
     fun close() {
@@ -51,15 +51,15 @@ class Fastboot(private val conn: UsbDeviceConnection, private val iface: UsbInte
 
     private fun write(s: String) {
         val b = s.toByteArray(Charsets.US_ASCII)
-        if (b.size > 64) throw FastbootException("Perintah terlalu panjang")
+        if (b.size > 64) throw FastbootException(tr("Perintah terlalu panjang", "Command is too long"))
         val n = conn.bulkTransfer(epOut, b, b.size, READ_TIMEOUT)
-        if (n < 0) throw FastbootException("Gagal kirim perintah ke perangkat (USB putus?)")
+        if (n < 0) throw FastbootException(tr("Gagal kirim perintah ke perangkat (USB putus?)", "Could not send the command to the device (USB lost?)"))
     }
 
     private fun readResp(timeout: Int): FbResp {
         while (true) {
             val n = conn.bulkTransfer(epIn, rbuf, rbuf.size, timeout)
-            if (n < 0) throw FastbootException("Tidak ada respon dari perangkat (timeout atau USB putus)")
+            if (n < 0) throw FastbootException(tr("Tidak ada respon dari perangkat (timeout atau USB putus)", "No response from the device (timeout or USB lost)"))
             val s = String(rbuf, 0, n, Charsets.US_ASCII)
             when {
                 s.startsWith("INFO") -> continue
@@ -67,10 +67,10 @@ class Fastboot(private val conn: UsbDeviceConnection, private val iface: UsbInte
                 s.startsWith("FAIL") -> throw FastbootRejected(s.substring(4).ifBlank { "FAIL" })
                 s.startsWith("DATA") -> {
                     val sz = s.substring(4, minOf(12, s.length)).toLongOrNull(16)
-                        ?: throw FastbootException("Respon DATA tidak valid")
+                        ?: throw FastbootException(tr("Respon DATA tidak valid", "Invalid DATA response"))
                     return FbResp("DATA", "", sz)
                 }
-                else -> throw FastbootException("Respon tidak dikenal: $s")
+                else -> throw FastbootException(tr("Respon tidak dikenal: $s", "Unknown response: $s"))
             }
         }
     }
@@ -128,9 +128,9 @@ class Fastboot(private val conn: UsbDeviceConnection, private val iface: UsbInte
     /** Kirim [size] byte dari [src] dengan perintah download. */
     fun download(size: Long, src: InputStream, onProgress: (Long) -> Unit = {}) {
         val r = cmd("download:%08x".format(size), DATA_TIMEOUT)
-        if (r.code != "DATA") throw FastbootException("Bootloader tidak siap menerima data")
+        if (r.code != "DATA") throw FastbootException(tr("Bootloader tidak siap menerima data", "Bootloader is not ready to receive data"))
         if (r.dataSize != size) {
-            throw FastbootException("Ukuran data tidak cocok (bootloader ${r.dataSize}, kirim $size)")
+            throw FastbootException(tr("Ukuran data tidak cocok (bootloader ${r.dataSize}, kirim $size)", "Data size does not match (bootloader ${r.dataSize}, sending $size)"))
         }
         val buf = ByteArray(CHUNK)
         var sent = 0L
@@ -138,7 +138,7 @@ class Fastboot(private val conn: UsbDeviceConnection, private val iface: UsbInte
             val want = minOf(CHUNK.toLong(), size - sent).toInt()
             readExact(src, buf, want)
             val n = conn.bulkTransfer(epOut, buf, want, DATA_TIMEOUT)
-            if (n != want) throw FastbootException("Gagal kirim data ke perangkat ($n dari $want byte)")
+            if (n != want) throw FastbootException(tr("Gagal kirim data ke perangkat ($n dari $want byte)", "Could not send data to the device ($n of $want bytes)"))
             sent += want
             onProgress(sent)
         }
@@ -149,7 +149,7 @@ class Fastboot(private val conn: UsbDeviceConnection, private val iface: UsbInte
         var got = 0
         while (got < len) {
             val n = src.read(buf, got, len - got)
-            if (n < 0) throw FastbootException("Data sumber habis lebih cepat dari ukurannya")
+            if (n < 0) throw FastbootException(tr("Data sumber habis lebih cepat dari ukurannya", "Source data ran out before its size"))
             got += n
         }
     }
@@ -178,21 +178,21 @@ fun readMaxDownload(query: () -> FbResp): Long {
         if (r.code == "OKAY") r.text else ""
     } catch (e: FastbootRejected) {
         throw FastbootException(
-            "Bootloader menolak max-download-size (${e.message}). Flash dibatalkan karena batas kiriman tidak diketahui. " +
-                "Untuk HP ini, coba cara manual lewat fastboot di Termux."
+            tr("Bootloader menolak max-download-size (${e.message}). Flash dibatalkan karena batas kiriman tidak diketahui. ", "The bootloader rejected max-download-size (${e.message}). Flash cancelled because the send limit is unknown. ") +
+                tr("Untuk HP ini, coba cara manual lewat fastboot di Termux.", "For this phone, try the manual way with fastboot in Termux.")
         )
     } catch (e: FastbootException) {
         throw FastbootException(
-            "Perangkat tidak memberi jawaban untuk max-download-size (${e.message}). Bisa juga karena USB terputus: " +
-                "hubungkan ulang lalu coba lagi. Flash dibatalkan."
+            tr("Perangkat tidak memberi jawaban untuk max-download-size (${e.message}). Bisa juga karena USB terputus: ", "The device did not answer for max-download-size (${e.message}). It may also be because USB was disconnected: ") +
+                tr("hubungkan ulang lalu coba lagi. Flash dibatalkan.", "reconnect it and try again. Flash cancelled.")
         )
     }
     return parseMaxDownloadHex(raw)
         ?: throw FastbootException(
-            "max-download-size tidak bisa dibaca sebagai 0x... (jawaban: " +
-                (if (raw.isBlank()) "kosong" else "\"${raw.trim()}\"") +
-                "). Flash dibatalkan karena batas kiriman tidak diketahui. " +
-                "Untuk HP ini, coba cara manual lewat fastboot di Termux."
+            tr("max-download-size tidak bisa dibaca sebagai 0x... (jawaban: ", "max-download-size could not be read as 0x... (answer: ") +
+                (if (raw.isBlank()) tr("kosong", "empty") else "\"${raw.trim()}\"") +
+                tr("). Flash dibatalkan karena batas kiriman tidak diketahui. ", "). Flash cancelled because the send limit is unknown. ") +
+                tr("Untuk HP ini, coba cara manual lewat fastboot di Termux.", "For this phone, try the manual way with fastboot in Termux.")
         )
 }
 

@@ -44,7 +44,7 @@ class SourceReader(private val input: InputStream) {
     fun position(): Long = pos
 
     fun seek(target: Long) {
-        if (target < pos) throw IOException("Pembacaan file mundur (internal)")
+        if (target < pos) throw IOException(tr("Pembacaan file mundur (internal)", "File read went backwards (internal)"))
         var rem = target - pos
         while (rem > 0) {
             val s = input.skip(rem)
@@ -52,7 +52,7 @@ class SourceReader(private val input: InputStream) {
                 rem -= s
                 pos += s
             } else {
-                if (input.read() < 0) throw IOException("File habis saat melewati data")
+                if (input.read() < 0) throw IOException(tr("File habis saat melewati data", "File ended while skipping data"))
                 rem -= 1
                 pos += 1
             }
@@ -73,7 +73,7 @@ class SourceReader(private val input: InputStream) {
         var got = 0
         while (got < len) {
             val n = input.read(b, off + got, len - got)
-            if (n < 0) throw IOException("File habis saat dibaca")
+            if (n < 0) throw IOException(tr("File habis saat dibaca", "File ended while reading"))
             got += n
             pos += n
         }
@@ -99,7 +99,7 @@ object SparseImage {
             val total = le32(head, 16)
             val nChunks = le32(head, 20)
             if (blk <= 0L || chdr < CHUNK_HDR || fileHdr < FILE_HDR) {
-                throw IOException("Header sparse image rusak")
+                throw IOException(tr("Header sparse image rusak", "Sparse image header is damaged"))
             }
             if (fileHdr > FILE_HDR) r.skipBytes((fileHdr - FILE_HDR).toLong())
 
@@ -127,7 +127,7 @@ object SparseImage {
                         out += chunkSz
                     }
                     CHUNK_CRC32 -> r.skipBytes(dataLen)
-                    else -> throw IOException("Tipe chunk tidak dikenal: $type")
+                    else -> throw IOException(tr("Tipe chunk tidak dikenal: $type", "Unknown chunk type: $type"))
                 }
             }
             return SparseMap(blk, max(total, out), chunks, true, img.size)
@@ -204,7 +204,7 @@ object SparseImage {
                 }
             }
             if (items.none { it.type != CHUNK_DONT_CARE }) {
-                throw IOException("max-download-size perangkat terlalu kecil untuk gambar ini")
+                throw IOException(tr("max-download-size perangkat terlalu kecil untuk gambar ini", "device max-download-size is too small for this image"))
             }
             if (out < m.totalBlks) items.add(PItem(CHUNK_DONT_CARE, m.totalBlks - out, 0L, 0L, null))
             parts.add(buildPart(items, m.totalBlks, blk))
