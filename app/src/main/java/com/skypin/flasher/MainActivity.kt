@@ -1,25 +1,56 @@
 package com.skypin.flasher
 
+import android.animation.Animator
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Shader
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
+// Warna beranda (Konsep 5): oranye dominan, putih untuk bagian kecil. Peringatan tetap kuning.
+private val HOME_ORANGE: Int = Color.parseColor("#FF6900")
+private val HOME_PEACH: Int = Color.parseColor("#FFB36B")
+private val HOME_DEEP: Int = Color.parseColor("#E85A00")
+private val HOME_INK: Int = Color.parseColor("#0A0F1A")
+private val HOME_WARN: Int = Color.parseColor("#F5CD7A")
+private val HOME_GLOW: Int = Color.argb(153, 255, 105, 0)
+
 /** Beranda: setelan bahasa, data perangkat, CEK FASTBOOT, menu flash, ADB sideload, dan kontak. */
 class MainActivity : FlasherBase() {
 
     private lateinit var statusBadge: TextView
+    private lateinit var statusDot: GradientDrawable
     private lateinit var infoName: TextView
     private lateinit var infoDetail: TextView
     private lateinit var infoUnlock: TextView
     private lateinit var lockNote: TextView
+
+    /** Animasi yang berjalan terus. Semuanya dihentikan saat layar ditutup. */
+    private val homeAnimators = ArrayList<Animator>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,14 +64,21 @@ class MainActivity : FlasherBase() {
         refresh()
     }
 
+    override fun onDestroy() {
+        for (a in homeAnimators) a.cancel()
+        homeAnimators.clear()
+        super.onDestroy()
+    }
+
     private fun refresh() {
         val t = Session.target
         val ok = t != null
-        val p = pal()
         statusBadge.text = if (ok) tr("Selesai", "Done") else tr("Belum Dicek", "Not checked")
-        statusBadge.setTextColor(if (ok) p.okText else p.muted)
-        statusBadge.background = rounded(if (ok) p.ok else p.sub, 999, null)
+        statusBadge.setTextColor(if (ok) HOME_PEACH else Color.WHITE)
+        statusBadge.background = rounded(if (ok) Color.argb(56, 255, 105, 0) else Color.argb(41, 160, 167, 181), 999, null)
+        statusDot.setColor(if (ok) HOME_PEACH else Color.parseColor("#A0A7B5"))
         infoName.text = if (t != null) marketName(t.product) else tr("Belum Dicek", "Not checked")
+        applyOrangeText(infoName)
         infoDetail.text = if (t != null) "${t.product} · ${t.serial}" else "-"
         infoUnlock.text = unlockText()
         // Menu selalu bisa dibuka. Catatan ini hanya pengingat sampai perangkat dicek.
@@ -111,20 +149,29 @@ class MainActivity : FlasherBase() {
         recreate()
     }
 
-    /** Pilihan bahasa ID | EN. Yang aktif diberi gradasi neon. */
+    /** Pilihan bahasa ID | EN. Yang aktif berwarna oranye. */
     private fun langSwitch(): LinearLayout {
-        val p = pal()
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = rounded(p.card, 999, p.border)
-            setPadding(dp(2), dp(2), dp(2), dp(2))
+            background = rounded(Color.argb(15, 255, 255, 255), 999, Color.argb(36, 255, 255, 255))
+            setPadding(dp(3), dp(3), dp(3), dp(3))
         }
         for (code in listOf("id", "en")) {
             val on = Session.lang == code
-            val seg = textLine(code.uppercase(), 12f, medium = true, color = if (on) p.onAccent else p.muted, mono = true).apply {
+            val seg = textLine(
+                code.uppercase(), 12f, medium = true,
+                color = if (on) HOME_INK else Color.argb(179, 255, 255, 255),
+                mono = true
+            ).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(10), dp(4), dp(10), dp(4))
-                background = if (on) neonButtonBackground(this@MainActivity, 999) else null
+                background = if (on) {
+                    GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(HOME_ORANGE, HOME_DEEP)).apply {
+                        cornerRadius = dp(999).toFloat()
+                    }
+                } else {
+                    null
+                }
                 setOnClickListener { changeLang(code) }
             }
             wrap.addView(seg)
@@ -132,139 +179,430 @@ class MainActivity : FlasherBase() {
         return wrap
     }
 
-    /** Baris menu atau kontak dengan garis neon: lencana, judul, keterangan, dan panah. */
-    private fun neonRow(
-        badge: String,
-        badgeFill: Int,
-        badgeText: Int,
-        title: String,
-        sub: String,
-        onClick: () -> Unit
-    ): LinearLayout {
-        val p = pal()
+    /** Judul bagian Menu dan Kontak: kapsul kecil berhuruf kapital dengan garis tipis di sebelahnya. */
+    private fun sectionLabel(text: String): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = neonBorder(12, p.card)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            layoutParams = lp(top = 8)
-            isClickable = true
-            setOnClickListener { onClick() }
+            layoutParams = lp(top = 18)
         }
-        row.addView(textLine(badge, 12f, medium = true, color = badgeText).apply {
-            gravity = Gravity.CENTER
-            background = rounded(badgeFill, 10, null)
-            layoutParams = LinearLayout.LayoutParams(dp(56), dp(44))
+        row.addView(textLine(text.uppercase(), 11f, color = Color.argb(217, 255, 255, 255)).apply {
+            typeface = Fonts.bold
+            letterSpacing = 0.18f
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            background = rounded(Color.argb(13, 255, 255, 255), 999, Color.argb(41, 255, 255, 255))
         })
-        val text = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), 0, dp(8), 0)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        text.addView(textLine(title, 16f, medium = true, color = p.text))
-        text.addView(textLine(sub, 13f, color = p.muted))
-        row.addView(text)
-        row.addView(textLine("›", 22f, color = p.muted))
+        row.addView(View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.argb(77, 255, 255, 255), Color.argb(0, 255, 255, 255))
+            )
+            layoutParams = LinearLayout.LayoutParams(0, dp(1), 1f).apply {
+                marginStart = dp(10)
+            }
+        })
         return row
     }
 
+    /** Baris menu atau kontak: lencana, judul, keterangan, dan panah. */
+    private fun homeRow(
+        badge: String,
+        title: String,
+        sub: String,
+        tile: Drawable,
+        badgeText: Int,
+        onClick: () -> Unit
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(12), dp(14), dp(12))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#373A43"), Color.parseColor("#2E323B"))
+            ).apply {
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.argb(23, 255, 255, 255))
+            }
+            elevation = dp(4).toFloat()
+            foreground = RippleDrawable(ColorStateList.valueOf(Color.argb(46, 255, 105, 0)), null, null)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            layoutParams = lp(top = 10)
+        }
+        row.addView(textLine(badge, 13f, color = badgeText).apply {
+            typeface = Fonts.bold
+            letterSpacing = 0.05f
+            gravity = Gravity.CENTER
+            background = tile
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+        })
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(12)
+            }
+        }
+        col.addView(textLine(title, 16f, color = Color.WHITE).apply { typeface = Fonts.bold })
+        col.addView(textLine(sub, 13f, color = Color.argb(184, 255, 255, 255)).apply {
+            setPadding(0, dp(3), 0, 0)
+        })
+        row.addView(col)
+        row.addView(textLine("›", 17f, color = Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            background = rounded(Color.argb(18, 255, 255, 255), 999, Color.argb(36, 255, 255, 255))
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+        })
+        return row
+    }
+
+    /** Ubin oranye untuk menu: gradasi dari oranye ke peach. */
+    private fun orangeTile(): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(HOME_ORANGE, HOME_PEACH)
+    ).apply { cornerRadius = dp(16).toFloat() }
+
+    /** Ubin putih transparan untuk kontak. */
+    private fun glassTile(): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(Color.argb(56, 255, 255, 255), Color.argb(20, 255, 255, 255))
+    ).apply {
+        cornerRadius = dp(16).toFloat()
+        setStroke(dp(1), Color.argb(51, 255, 255, 255))
+    }
+
+    /** Kotak putus-putus untuk catatan sebelum flash. */
+    private fun dashedBox(): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.argb(10, 255, 255, 255))
+        setStroke(dp(1), Color.argb(51, 255, 255, 255), dp(4).toFloat(), dp(4).toFloat())
+        cornerRadius = dp(14).toFloat()
+    }
+
+    /** Kartu perangkat: garis tepi oranye ke peach, isi gelap, dan cahaya oranye di pojok kiri atas. */
+    private fun orangeCardBackground(): LayerDrawable {
+        val ring = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(HOME_ORANGE, Color.argb(40, 255, 179, 107))
+        ).apply { cornerRadius = dp(24).toFloat() }
+        val fill = GradientDrawable().apply {
+            setColor(Color.parseColor("#2A2E37"))
+            cornerRadius = dp(22).toFloat()
+        }
+        val glow = GradientDrawable().apply {
+            setGradientType(GradientDrawable.RADIAL_GRADIENT)
+            setGradientCenter(0f, 0f)
+            setGradientRadius(dp(220).toFloat())
+            setColors(intArrayOf(Color.argb(61, 255, 105, 0), Color.argb(0, 255, 105, 0)))
+            cornerRadius = dp(22).toFloat()
+        }
+        return LayerDrawable(arrayOf<Drawable>(ring, fill, glow)).apply {
+            setLayerInset(1, dp(2), dp(2), dp(2), dp(2))
+            setLayerInset(2, dp(2), dp(2), dp(2), dp(2))
+        }
+    }
+
+    /** Latar layar: gradasi gelap dengan cahaya oranye di kanan atas dan kiri bawah. */
+    private fun homeBackground(): LayerDrawable {
+        val base = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor("#3F424B"), Color.parseColor("#1E2128"))
+        )
+        val glowTop = GradientDrawable().apply {
+            setGradientType(GradientDrawable.RADIAL_GRADIENT)
+            setGradientCenter(1f, 0f)
+            setGradientRadius(dp(300).toFloat())
+            setColors(intArrayOf(Color.argb(107, 255, 105, 0), Color.argb(0, 255, 105, 0)))
+        }
+        val glowBottom = GradientDrawable().apply {
+            setGradientType(GradientDrawable.RADIAL_GRADIENT)
+            setGradientCenter(0f, 1f)
+            setGradientRadius(dp(260).toFloat())
+            setColors(intArrayOf(Color.argb(41, 255, 105, 0), Color.argb(0, 255, 105, 0)))
+        }
+        return LayerDrawable(arrayOf<Drawable>(base, glowTop, glowBottom))
+    }
+
+    /** Angka perangkat diberi gradasi oranye ke peach. Dipanggil setiap teksnya diganti. */
+    private fun applyOrangeText(view: TextView) {
+        view.post {
+            val width = view.paint.measureText(view.text.toString())
+            view.paint.shader = LinearGradient(
+                0f, 0f, width, 0f,
+                intArrayOf(HOME_ORANGE, HOME_PEACH),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            view.invalidate()
+        }
+    }
+
+    /** Blok beranda muncul pelan dari bawah, satu per satu. */
+    private fun riseIn(view: View, index: Int) {
+        view.alpha = 0f
+        view.translationY = dp(16).toFloat()
+        view.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setStartDelay(80L * index)
+            .setDuration(600L)
+            .start()
+    }
+
     private fun buildUi() {
-        val p = pal()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             // Jarak atas dibuat kecil supaya isi halaman naik
-            setPadding(dp(16), dp(4), dp(16), dp(16))
+            setPadding(dp(18), dp(4), dp(18), dp(20))
         }
 
-        // Header: judul bergradasi neon dan pilihan bahasa
+        // Header: "√-" oranye yang berdenyut pelan, nama aplikasi putih, dan pilihan bahasa
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = lp(bottom = 8)
+            layoutParams = lp()
         }
-        val title = textLine("√- Flashmate", 22f, medium = true, color = p.text).apply {
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        // Judul halaman: ketebalan 700 dari Exo 2 Bold
-        applyNeonText(title)
-        header.addView(title)
+        val sym = textLine("√-", 24f, medium = true, color = HOME_ORANGE)
+        titleRow.addView(sym)
+        titleRow.addView(textLine("Flashmate", 24f, medium = true, color = Color.WHITE).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(6)
+            }
+        })
+        header.addView(titleRow)
         header.addView(langSwitch())
         root.addView(header)
+        homeAnimators += ValueAnimator.ofFloat(dp(6).toFloat(), dp(14).toFloat()).apply {
+            duration = 2400L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener { sym.setShadowLayer(it.animatedValue as Float, 0f, 0f, HOME_GLOW) }
+            start()
+        }
 
-        val card = neonCard()
+        // Kartu perangkat: tepi oranye, cahaya di pojok kiri atas, dan garis cahaya yang berjalan di atasnya
+        val cardFrame = FrameLayout(this).apply { layoutParams = lp(top = 16) }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = orangeCardBackground()
+            setPadding(dp(20), dp(20), dp(20), dp(18))
+        }
         val cardTop = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        cardTop.addView(textLine(tr("Perangkat", "Device"), 12f, color = p.muted).apply {
+        cardTop.addView(textLine(tr("Perangkat", "Device").uppercase(), 11f, color = Color.argb(217, 255, 255, 255)).apply {
+            typeface = Fonts.bold
+            letterSpacing = 0.16f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        statusBadge = textLine("", 11f, medium = true).apply { setPadding(dp(8), dp(2), dp(8), dp(2)) }
+        statusDot = GradientDrawable().apply {
+            setShape(GradientDrawable.OVAL)
+            setSize(dp(6), dp(6))
+            setColor(Color.parseColor("#A0A7B5"))
+        }
+        statusBadge = textLine("", 11f, medium = true, color = Color.WHITE).apply {
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            compoundDrawablePadding = dp(6)
+            setCompoundDrawablesWithIntrinsicBounds(statusDot, null, null, null)
+        }
         cardTop.addView(statusBadge)
         card.addView(cardTop)
 
-        infoName = textLine("", 16f, medium = true, color = p.text).apply { setPadding(0, dp(6), 0, 0) }
+        infoName = textLine("", 30f, medium = true, color = Color.WHITE).apply {
+            setPadding(0, dp(14), 0, 0)
+        }
         card.addView(infoName)
-        infoDetail = textLine("", 12f, color = p.sec, mono = true)
+        infoDetail = textLine("", 12f, color = Color.WHITE, mono = true).apply {
+            background = rounded(Color.argb(15, 255, 255, 255), 8, null)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            }
+        }
         card.addView(infoDetail)
 
+        card.addView(View(this).apply {
+            setBackgroundColor(Color.argb(31, 255, 255, 255))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(14)
+            }
+        })
         val bootRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(8), 0, 0)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
         }
-        bootRow.addView(textLine("Bootloader", 12f, color = p.sec).apply {
+        bootRow.addView(textLine("Bootloader", 13f, color = Color.argb(217, 255, 255, 255)).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        infoUnlock = textLine("", 12f, medium = true)
+        infoUnlock = textLine("", 13f, medium = true, color = Color.WHITE)
         bootRow.addView(infoUnlock)
         card.addView(bootRow)
-        // Jarak kartu ke tombol CEK FASTBOOT dirapatkan supaya tombol, Menu, dan Kontak naik
-        card.layoutParams = lp(bottom = 4)
-        root.addView(card)
+        cardFrame.addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
 
-        root.addView(btn(tr("CEK FASTBOOT", "CHECK FASTBOOT DEVICE"), BtnStyle.PRIMARY) { onCheckTarget() })
+        val sweep = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.argb(0, 255, 179, 107), HOME_PEACH, Color.argb(0, 255, 179, 107))
+            )
+            layoutParams = FrameLayout.LayoutParams(dp(120), dp(2), Gravity.TOP)
+        }
+        cardFrame.addView(sweep)
+        cardFrame.post {
+            homeAnimators += ObjectAnimator.ofFloat(sweep, "translationX", -dp(120).toFloat(), cardFrame.width.toFloat()).apply {
+                duration = 4000L
+                startDelay = 1200L
+                repeatCount = ValueAnimator.INFINITE
+                start()
+            }
+        }
+        homeAnimators += ValueAnimator.ofInt(110, 255).apply {
+            duration = 1800L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener { statusDot.setAlpha(it.animatedValue as Int) }
+            start()
+        }
+        root.addView(cardFrame)
 
-        root.addView(caption(tr("Menu", "Menu")).apply { setTextColor(NeonTheme.MAGENTA) })
-        root.addView(neonRow(
-            "IMG", p.soft, NeonTheme.MAGENTA,
-            "FLASH FILE IMG",
-            tr("isi nama partisi, pilih file .img",
-                "enter the partition name, pick a .img file")
+        // Tombol CEK FASTBOOT: cahaya oranye yang membesar pelan, dan kilau putih yang berjalan di dalamnya
+        val ctaFrame = FrameLayout(this).apply {
+            clipChildren = false
+            layoutParams = lp(top = 16)
+        }
+        val halo = View(this).apply {
+            background = rounded(Color.argb(72, 255, 105, 0), 999, null)
+        }
+        ctaFrame.addView(halo, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(58)))
+        homeAnimators += ObjectAnimator.ofPropertyValuesHolder(
+            halo,
+            PropertyValuesHolder.ofFloat("scaleX", 1f, 1.08f),
+            PropertyValuesHolder.ofFloat("scaleY", 1f, 1.3f),
+            PropertyValuesHolder.ofFloat("alpha", 0.9f, 0f)
+        ).apply {
+            duration = 2800L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.RESTART
+            start()
+        }
+
+        val cta = FrameLayout(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(HOME_ORANGE, HOME_PEACH)
+            ).apply { cornerRadius = dp(999).toFloat() }
+            clipToOutline = true
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            foreground = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, null)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onCheckTarget() }
+        }
+        val sheen = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(97, 255, 255, 255), Color.argb(0, 255, 255, 255))
+            )
+            layoutParams = FrameLayout.LayoutParams(dp(120), FrameLayout.LayoutParams.MATCH_PARENT)
+        }
+        cta.addView(sheen)
+        val ctaRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        }
+        ctaRow.addView(View(this).apply {
+            background = BoltDrawable(HOME_INK)
+            layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply {
+                marginEnd = dp(10)
+            }
+        })
+        ctaRow.addView(textLine(tr("CEK FASTBOOT", "CHECK FASTBOOT DEVICE"), 17f, color = HOME_INK).apply {
+            typeface = Fonts.bold
+            letterSpacing = 0.07f
+        })
+        cta.addView(ctaRow)
+        ctaFrame.addView(cta, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(58)))
+        cta.post {
+            homeAnimators += ObjectAnimator.ofFloat(sheen, "translationX", -dp(120).toFloat(), cta.width.toFloat()).apply {
+                duration = 3200L
+                repeatCount = ValueAnimator.INFINITE
+                start()
+            }
+        }
+        root.addView(ctaFrame)
+
+        // Menu flash
+        val menuGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = lp()
+        }
+        menuGroup.addView(sectionLabel(tr("Menu", "Menu")))
+        menuGroup.addView(homeRow(
+            "IMG", "FLASH FILE IMG",
+            tr("isi nama partisi, pilih file .img", "enter the partition name, pick a .img file"),
+            orangeTile(), HOME_INK
         ) { openScreen(FlashImgActivity::class.java) })
-        root.addView(neonRow(
-            "ROM", p.soft, NeonTheme.MAGENTA,
-            "FLASH FASTBOOT ROM",
-            tr("pilih folder, lalu jalankan",
-                "pick a folder, then run it")
+        menuGroup.addView(homeRow(
+            "ROM", "FLASH FASTBOOT ROM",
+            tr("pilih folder, lalu jalankan", "pick a folder, then run it"),
+            orangeTile(), HOME_INK
         ) { openScreen(FlashRomActivity::class.java) })
         // ADB sideload: tidak perlu CEK FASTBOOT, layar itu memeriksa perangkat ADB sendiri
-        root.addView(neonRow(
-            "SDL", p.soft, NeonTheme.MAGENTA,
-            "ADB SIDELOAD",
-            tr("kirim file .zip dari recovery lewat adb", "send a .zip file from recovery over adb")
+        menuGroup.addView(homeRow(
+            "SDL", "ADB SIDELOAD",
+            tr("kirim file .zip dari recovery lewat adb", "send a .zip file from recovery over adb"),
+            orangeTile(), HOME_INK
         ) { startActivity(Intent(this, AdbSideloadActivity::class.java)) })
+        root.addView(menuGroup)
+
+        // Pengingat di bawah menu, hilang setelah perangkat dicek
         lockNote = textLine(
             tr("Tekan CEK FASTBOOT dulu sebelum flash.", "Press CHECK FASTBOOT DEVICE before flashing."),
             12f,
-            color = p.muted
-        )
+            color = Color.WHITE
+        ).apply {
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = dashedBox()
+            layoutParams = lp(top = 16)
+        }
         root.addView(lockNote)
 
-        root.addView(caption(tr("Kontak", "Contact")).apply { setTextColor(NeonTheme.MAGENTA) })
-        root.addView(neonRow("TG", p.tgSoft, p.tgIcon, "Telegram", "@Skypin969") {
+        // Kontak
+        val contactGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = lp()
+        }
+        contactGroup.addView(sectionLabel(tr("Kontak", "Contact")))
+        contactGroup.addView(homeRow("TG", "Telegram", "@Skypin969", glassTile(), Color.WHITE) {
             openUrl("https://t.me/Skypin969")
         })
-        root.addView(neonRow("GH", p.ghSoft, p.ghIcon, "GitHub", "github.com/skypin969") {
+        contactGroup.addView(homeRow("GH", "GitHub", "github.com/skypin969", glassTile(), Color.WHITE) {
             openUrl("https://github.com/skypin969")
         })
+        root.addView(contactGroup)
 
-        // Peringatan pemakaian, di bawah kontak
+        // Peringatan pemakaian, di bawah kontak. Warnanya tetap kuning.
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = rounded(p.warnBg, 10, null)
-            layoutParams = lp(top = 12)
-            addView(textLine(tr("Peringatan", "Warning"), 13f, medium = true, color = p.warnText))
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb(41, 245, 205, 122), Color.argb(20, 245, 205, 122))
+            ).apply {
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.argb(89, 245, 205, 122))
+            }
+            layoutParams = lp(top = 16)
+            addView(textLine(tr("Peringatan", "Warning"), 13f, medium = true, color = HOME_WARN).apply {
+                typeface = Fonts.bold
+            })
             addView(textLine(
                 tr("Flashing selalu punya risiko, misalnya perangkat tidak bisa menyala atau data hilang. " +
                     "Semua risiko dari pemakaian aplikasi ini ditanggung pengguna. " +
@@ -273,19 +611,58 @@ class MainActivity : FlasherBase() {
                         "You use this app at your own risk. " +
                         "The developer is not responsible for device damage or data loss."),
                 12f,
-                color = p.warnText
+                color = HOME_WARN
             ).apply { setPadding(0, dp(4), 0, 0) })
             addView(textLine(
                 tr("Jika menemukan masalah atau kesalahan pada aplikasi ini, laporkan log nya lewat Telegram atau GitHub di atas.",
                     "If you find a problem or a bug in this app, report it through Telegram or GitHub above."),
                 12f,
-                color = p.warnText
+                color = HOME_WARN
             ).apply { setPadding(0, dp(6), 0, 0) })
         })
 
+        // Setiap blok beranda muncul satu per satu
+        for (i in 0 until root.childCount) riseIn(root.getChildAt(i), i)
+
         setContentView(ScrollView(this).apply {
-            background = neonBackground()
+            background = homeBackground()
             addView(root)
         })
     }
+}
+
+/** Ikon petir untuk tombol CEK FASTBOOT, digambar sendiri supaya tajam di semua ukuran. */
+private class BoltDrawable(boltColor: Int) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = boltColor
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    override fun draw(canvas: Canvas) {
+        val r = bounds
+        val s = minOf(r.width(), r.height()) / 24f
+        paint.strokeWidth = 2.4f * s
+        val path = Path().apply {
+            moveTo(r.left + 13f * s, r.top + 2f * s)
+            lineTo(r.left + 3f * s, r.top + 14f * s)
+            lineTo(r.left + 12f * s, r.top + 14f * s)
+            lineTo(r.left + 11f * s, r.top + 22f * s)
+            lineTo(r.left + 21f * s, r.top + 10f * s)
+            lineTo(r.left + 12f * s, r.top + 10f * s)
+            close()
+        }
+        canvas.drawPath(path, paint)
+    }
+
+    override fun setAlpha(alpha: Int) {
+        paint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        paint.colorFilter = colorFilter
+    }
+
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
