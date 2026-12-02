@@ -414,7 +414,7 @@ class MainActivity : FlasherBase() {
             setPadding(dp(18), statusBarHeight() + dp(4), dp(18), navigationBarHeight() + dp(20))
         }
 
-        // Header: "√-" oranye yang berdenyut pelan, nama aplikasi bergradasi, dan pilihan bahasa
+        // Header: logo "√" oranye yang berdenyut pelan, nama aplikasi bergradasi, dan pilihan bahasa
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -425,10 +425,15 @@ class MainActivity : FlasherBase() {
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val sym = textLine("√-", 24f, medium = true, color = HOME_ORANGE)
-        titleRow.addView(sym)
+        // Logo "√" seperti icon aplikasi; cahayanya berdenyut (lihat animator di bawah).
+        val logo = LogoMarkView(this, HOME_GLOW)
+        titleRow.addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            // Ruang cahaya diambil dari margin, supaya jarak ke tulisan Flashmate tetap.
+            marginStart = -logo.padX
+            marginEnd = -logo.padX
+        })
         // Nama aplikasi diberi gradasi oranye ke peach, sama seperti angka perangkat.
-        // Warna putih polos terlihat kurang pas di sebelah "√-" yang oranye.
+        // Warna putih polos terlihat kurang pas di sebelah logo yang oranye.
         val appName = textLine("Flashmate", 24f, medium = true, color = Color.WHITE).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 marginStart = dp(6)
@@ -443,7 +448,7 @@ class MainActivity : FlasherBase() {
             duration = 2400L
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.REVERSE
-            addUpdateListener { sym.setShadowLayer(it.animatedValue as Float, 0f, 0f, HOME_GLOW) }
+            addUpdateListener { logo.glow = it.animatedValue as Float }
             start()
         }
 
