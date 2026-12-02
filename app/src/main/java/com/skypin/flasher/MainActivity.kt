@@ -281,35 +281,18 @@ class MainActivity : FlasherBase() {
 
     /**
      * Ubin ikon 52 dp: kotak membulat dengan gradasi oranye ke peach dan ikon gelap di tengah.
-     * Ada cincin oranye tipis di sekelilingnya dan cahaya oranye di bawahnya, seperti di mockup.
+     * Tanpa cincin dan bayangan di luar kotak, supaya tepinya bersih.
      */
-    private fun iconTile(res: Int): FrameLayout {
-        val halo = View(this).apply {
-            background = rounded(Color.argb(36, 255, 105, 0), 20, null)
-            layoutParams = FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER)
+    private fun iconTile(res: Int): View = View(this).apply {
+        background = LayerDrawable(arrayOf<Drawable>(
+            GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(HOME_ORANGE, HOME_PEACH)).apply {
+                cornerRadius = dp(16).toFloat()
+            },
+            glyph(res)
+        )).apply {
+            setLayerInset(1, dp(14), dp(14), dp(14), dp(14))
         }
-        val tile = View(this).apply {
-            background = LayerDrawable(arrayOf<Drawable>(
-                GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(HOME_ORANGE, HOME_PEACH)).apply {
-                    cornerRadius = dp(16).toFloat()
-                },
-                glyph(res)
-            )).apply {
-                setLayerInset(1, dp(14), dp(14), dp(14), dp(14))
-            }
-            layoutParams = FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER)
-            elevation = dp(6).toFloat()
-            if (Build.VERSION.SDK_INT >= 28) {
-                outlineAmbientShadowColor = HOME_GLOW
-                outlineSpotShadowColor = HOME_GLOW
-            }
-        }
-        return FrameLayout(this).apply {
-            clipChildren = false
-            layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
-            addView(halo)
-            addView(tile)
-        }
+        layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
     }
 
     /** Panah di kanan baris: lingkaran kaca dengan cincin peach dan cahaya oranye tipis. */
