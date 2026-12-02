@@ -69,26 +69,26 @@ object Session {
 }
 
 /**
- * Font Exo 2 (400, 500, 600, 700) dan JetBrains Mono dari assets/fonts. Jika file belum ada, pakai font bawaan HP.
+ * Font Nunito (400, 500, 700, 800) dan JetBrains Mono dari assets/fonts. Jika file belum ada, pakai font bawaan HP.
  * Ketebalan dipilih menurut peran tulisan, lihat [textLine], [caption], dan [btn].
  */
 object Fonts {
     lateinit var regular: Typeface   // 400: keterangan dan isi
     lateinit var medium: Typeface    // 500: tombol kedua
-    lateinit var semibold: Typeface  // 600: judul bagian, label kecil, tombol utama
-    lateinit var bold: Typeface      // 700: judul halaman dan angka besar
+    lateinit var semibold: Typeface  // 700: judul bagian, label kecil, tombol utama
+    lateinit var bold: Typeface      // 800: judul halaman dan angka besar
     lateinit var mono: Typeface      // JetBrains Mono: log dan teks gaya terminal
     private var loaded = false
 
     @Synchronized
     fun load(ctx: Context) {
         if (loaded) return
-        regular = fromAsset(ctx, "fonts/exo2_regular.ttf") ?: Typeface.SANS_SERIF
-        medium = fromAsset(ctx, "fonts/exo2_medium.ttf")
+        regular = fromAsset(ctx, "fonts/nunito_regular.ttf") ?: Typeface.SANS_SERIF
+        medium = fromAsset(ctx, "fonts/nunito_medium.ttf")
             ?: Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        semibold = fromAsset(ctx, "fonts/exo2_semibold.ttf")
+        semibold = fromAsset(ctx, "fonts/nunito_bold.ttf")
             ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        bold = fromAsset(ctx, "fonts/exo2_bold.ttf")
+        bold = fromAsset(ctx, "fonts/nunito_extrabold.ttf")
             ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         mono = fromAsset(ctx, "fonts/jetbrains_mono_regular.ttf") ?: Typeface.MONOSPACE
         loaded = true
