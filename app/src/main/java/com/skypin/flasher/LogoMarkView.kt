@@ -13,8 +13,8 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
- * Logo "√" Flashmate, bentuknya sama dengan icon aplikasi: garis V oranye,
- * garis atas yang memudar ke putih, dan garis pendek oranye di bawahnya.
+ * Logo "√" Flashmate, bentuknya sama dengan icon aplikasi: garis V, garis atas,
+ * dan garis pendek di bawahnya. Semuanya oranye, sama seperti huruf F.
  *
  * [capPx] adalah tinggi huruf kapital tulisan di sebelahnya. Tinggi logo dibuat sama
  * dengan tinggi huruf itu, dan tepi bawah logo duduk di [baselineInView].
@@ -70,9 +70,10 @@ class LogoMarkView(context: Context, private val glowColor: Int, private val cap
 
         if (glow > 0f) paint.setShadowLayer(glow, 0f, 0f, glowColor) else paint.clearShadowLayer()
 
-        // Garis V oranye.
-        paint.shader = null
-        paint.color = COLOR_ORANGE
+        // Semua garis memakai warna oranye yang sama dengan huruf F, dari #FF6900 ke #FF720E.
+        paint.shader = LinearGradient(px(VIS_X), 0f, px(VIS_X + VIS_W), 0f, COLOR_LOGO_START, COLOR_LOGO_END, Shader.TileMode.CLAMP)
+
+        // Garis V.
         paint.strokeWidth = 60.5f * scale
         canvas.drawPath(Path().apply {
             moveTo(px(367f), py(533.5f))
@@ -81,8 +82,7 @@ class LogoMarkView(context: Context, private val glowColor: Int, private val cap
             lineTo(px(537f), py(410f))
         }, paint)
 
-        // Garis atas: oranye di kiri, memudar ke putih di kanan.
-        paint.shader = LinearGradient(px(537f), 0f, px(742f), 0f, COLOR_ORANGE, COLOR_WHITE, Shader.TileMode.CLAMP)
+        // Garis atas.
         paint.strokeWidth = 60.5f * scale
         canvas.drawPath(Path().apply {
             moveTo(px(537f), py(410f))
@@ -90,7 +90,6 @@ class LogoMarkView(context: Context, private val glowColor: Int, private val cap
         }, paint)
 
         // Garis pendek di bawah.
-        paint.shader = LinearGradient(px(571f), 0f, px(674f), 0f, COLOR_DASH_START, COLOR_DASH_END, Shader.TileMode.CLAMP)
         paint.strokeWidth = 60f * scale
         canvas.drawPath(Path().apply {
             moveTo(px(571f), py(550f))
@@ -108,10 +107,8 @@ class LogoMarkView(context: Context, private val glowColor: Int, private val cap
         private const val VIS_W = 405f
         private const val VIS_H = 318.5f
 
-        private val COLOR_ORANGE: Int = Color.parseColor("#FF8733")
-        private val COLOR_WHITE: Int = Color.parseColor("#FFFFFF")
-        private val COLOR_DASH_START: Int = Color.parseColor("#FF9648")
-        private val COLOR_DASH_END: Int = Color.parseColor("#FFB06E")
+        private val COLOR_LOGO_START: Int = Color.parseColor("#FF6900")
+        private val COLOR_LOGO_END: Int = Color.parseColor("#FF720E")
 
         /** Tinggi huruf kapital (px) pada [paint], dihitung dari bentuk huruf F yang sebenarnya. */
         fun capHeightPx(paint: Paint): Float {

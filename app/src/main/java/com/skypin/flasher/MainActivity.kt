@@ -40,7 +40,6 @@ import android.widget.Toast
 // Warna beranda (Konsep 5): oranye dominan, putih untuk bagian kecil. Peringatan tetap kuning.
 private val HOME_ORANGE: Int = Color.parseColor("#FF6900")
 private val HOME_PEACH: Int = Color.parseColor("#FFB36B")
-private val HOME_DEEP: Int = Color.parseColor("#E85A00")
 private val HOME_INK: Int = Color.parseColor("#0A0F1A")
 private val HOME_WARN: Int = Color.parseColor("#F5CD7A")
 private val HOME_GLOW: Int = Color.argb(153, 255, 105, 0)
@@ -190,7 +189,7 @@ class MainActivity : FlasherBase() {
                     if (index > 0) marginStart = dp(3)
                 }
                 background = if (on) {
-                    GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(HOME_ORANGE, HOME_DEEP)).apply {
+                    GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(HOME_ORANGE, HOME_PEACH)).apply {
                         cornerRadius = dp(999).toFloat()
                     }
                 } else {
@@ -428,19 +427,19 @@ class MainActivity : FlasherBase() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             clipChildren = false
         }
-        // Nama aplikasi diberi gradasi oranye ke peach, sama seperti angka perangkat.
-        // Warna putih polos terlihat kurang pas di sebelah logo yang oranye.
-        val appName = textLine("Flashmate", 24f, medium = true, color = Color.WHITE).apply {
+        // Huruf F diganti logo, jadi tulisannya tinggal "lashmate". Tulisannya diberi gradasi oranye ke peach, sama seperti angka perangkat.
+        val appName = textLine("lashmate", 24f, medium = true, color = Color.WHITE).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(6)
+                // Jarak antara logo dan huruf l: 1 dp, sesuai mockup.
+                marginStart = dp(1)
             }
         }
         applyOrangeText(appName)
-        // Logo "√" seperti icon aplikasi: tingginya sama dengan huruf F, dan tepi bawahnya duduk di garis dasar tulisan.
+        // Logo "√" menggantikan huruf F: tingginya sama dengan huruf F, dan tepi bawahnya duduk di garis dasar tulisan.
         val logo = LogoMarkView(this, HOME_GLOW, LogoMarkView.capHeightPx(appName.paint))
         titleRow.addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            // Ruang cahaya diambil dari margin, supaya jarak ke tulisan Flashmate tetap.
-            marginStart = -logo.padX
+            // Logo digeser 4 dp ke kanan dari posisi semula. Ruang cahaya tetap diambil dari margin.
+            marginStart = dp(4) - logo.padX
             marginEnd = -logo.padX
         })
         titleRow.addView(appName)
