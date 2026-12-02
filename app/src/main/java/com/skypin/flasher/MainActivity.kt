@@ -419,19 +419,15 @@ class MainActivity : FlasherBase() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = lp()
+            // Cahaya logo boleh melewati tepi baris, tidak dipotong.
+            clipChildren = false
         }
         val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            clipChildren = false
         }
-        // Logo "√" seperti icon aplikasi; cahayanya berdenyut (lihat animator di bawah).
-        val logo = LogoMarkView(this, HOME_GLOW)
-        titleRow.addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            // Ruang cahaya diambil dari margin, supaya jarak ke tulisan Flashmate tetap.
-            marginStart = -logo.padX
-            marginEnd = -logo.padX
-        })
         // Nama aplikasi diberi gradasi oranye ke peach, sama seperti angka perangkat.
         // Warna putih polos terlihat kurang pas di sebelah logo yang oranye.
         val appName = textLine("Flashmate", 24f, medium = true, color = Color.WHITE).apply {
@@ -440,11 +436,24 @@ class MainActivity : FlasherBase() {
             }
         }
         applyOrangeText(appName)
+        // Logo "√" seperti icon aplikasi: tingginya sama dengan huruf F, dan tepi bawahnya duduk di garis dasar tulisan.
+        val logo = LogoMarkView(this, HOME_GLOW, LogoMarkView.capHeightPx(appName.paint))
+        titleRow.addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            // Ruang cahaya diambil dari margin, supaya jarak ke tulisan Flashmate tetap.
+            marginStart = -logo.padX
+            marginEnd = -logo.padX
+        })
         titleRow.addView(appName)
+        // Setelah tata letak, logo digeser vertikal agar garis dasarnya sama dengan garis dasar tulisan.
+        fun alignLogoToBaseline() {
+            logo.translationY = (appName.top + appName.baseline).toFloat() - logo.baselineInView - logo.top
+        }
+        appName.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> alignLogoToBaseline() }
+        logo.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> alignLogoToBaseline() }
         header.addView(titleRow)
         header.addView(langSwitch())
         root.addView(header)
-        homeAnimators += ValueAnimator.ofFloat(dp(6).toFloat(), dp(14).toFloat()).apply {
+        homeAnimators += ValueAnimator.ofFloat(dp(3).toFloat(), dp(6).toFloat()).apply {
             duration = 2400L
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.REVERSE

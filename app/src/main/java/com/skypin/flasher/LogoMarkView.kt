@@ -6,23 +6,36 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Shader
 import android.view.View
-import kotlin.math.min
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
  * Logo "√" Flashmate, bentuknya sama dengan icon aplikasi: garis V oranye,
  * garis atas yang memudar ke putih, dan garis pendek oranye di bawahnya.
- * Cahaya di sekelilingnya diatur lewat [glow] dan bisa dibuat berdenyut.
+ *
+ * [capPx] adalah tinggi huruf kapital tulisan di sebelahnya. Tinggi logo dibuat sama
+ * dengan tinggi huruf itu, dan tepi bawah logo duduk di [baselineInView].
+ * Cahaya berdenyut lewat [glow] dan digambar di dalam kotak ini, jadi tidak terpotong.
  */
-class LogoMarkView(context: Context, private val glowColor: Int) : View(context) {
+class LogoMarkView(context: Context, private val glowColor: Int, private val capPx: Float) : View(context) {
 
     private val density = resources.displayMetrics.density
+    private val padXf = PAD_X_DP * density
+    private val padYf = PAD_Y_DP * density
 
-    /** Ruang kosong kiri dan kanan (px) untuk cahaya. */
-    val padX: Int = (PAD_X_DP * density).roundToInt()
-    private val padY: Int = (PAD_Y_DP * density).roundToInt()
+    /** Ruang kosong kiri dan kanan (px) untuk cahaya; dipakai sebagai margin negatif di MainActivity. */
+    val padX: Int = padXf.roundToInt()
+
+    /** Garis dasar di dalam kotak ini (px): tepi bawah logo tepat di sini. */
+    val baselineInView: Float
+        get() = padYf + capPx
+
+    /** Skala dari kotak tampak logo (satuan asli) ke piksel; tinggi logo sama dengan [capPx]. */
+    private val scale = capPx / VIS_H
+    private val markW = VIS_W * scale
 
     /** Besar cahaya (px). Setiap perubahan langsung digambar ulang. */
     var glow: Float = 0f
@@ -44,21 +57,16 @@ class LogoMarkView(context: Context, private val glowColor: Int) : View(context)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(
-            (MARK_W_DP * density).roundToInt() + 2 * padX,
-            (MARK_H_DP * density).roundToInt() + 2 * padY
+            ceil(markW + 2 * padXf).toInt(),
+            ceil(capPx + 2 * padYf).toInt()
         )
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val markW = MARK_W_DP * density
-        val markH = MARK_H_DP * density
-        // Seperti viewBox SVG (meet, di tengah): logo diperkecil agar pas tanpa gepeng.
-        val scale = min(markW / VB_W, markH / VB_H)
-        val offX = padX + (markW - VB_W * scale) / 2f
-        val offY = padY + (markH - VB_H * scale) / 2f
-        fun px(x: Float) = (x - VB_X) * scale + offX
-        fun py(y: Float) = (y - VB_Y) * scale + offY
+        // Kotak tampak logo (termasuk tebal garisnya) dipetakan ke area logo di dalam kotak ini.
+        fun px(x: Float) = (x - VIS_X) * scale + padXf
+        fun py(y: Float) = (y - VIS_Y) * scale + padYf
 
         if (glow > 0f) paint.setShadowLayer(glow, 0f, 0f, glowColor) else paint.clearShadowLayer()
 
@@ -90,21 +98,28 @@ class LogoMarkView(context: Context, private val glowColor: Int) : View(context)
         }, paint)
     }
 
-    private companion object {
-        const val MARK_W_DP = 23f
-        const val MARK_H_DP = 18f
-        const val PAD_X_DP = 14f
-        const val PAD_Y_DP = 8f
+    companion object {
+        private const val PAD_X_DP = 10f
+        private const val PAD_Y_DP = 8f
 
-        // Kotak asli logo (viewBox SVG): x, y, lebar, tinggi.
-        const val VB_X = 335f
-        const val VB_Y = 377f
-        const val VB_W = 410f
-        const val VB_H = 324f
+        // Kotak tampak logo dalam satuan asli, termasuk tebal garisnya: x, y, lebar, tinggi.
+        private const val VIS_X = 336.75f
+        private const val VIS_Y = 379.75f
+        private const val VIS_W = 405f
+        private const val VIS_H = 318.5f
 
-        val COLOR_ORANGE: Int = Color.parseColor("#FF8733")
-        val COLOR_WHITE: Int = Color.parseColor("#FFFFFF")
-        val COLOR_DASH_START: Int = Color.parseColor("#FF9648")
-        val COLOR_DASH_END: Int = Color.parseColor("#FFB06E")
+        private val COLOR_ORANGE: Int = Color.parseColor("#FF8733")
+        private val COLOR_WHITE: Int = Color.parseColor("#FFFFFF")
+        private val COLOR_DASH_START: Int = Color.parseColor("#FF9648")
+        private val COLOR_DASH_END: Int = Color.parseColor("#FFB06E")
+
+        /** Tinggi huruf kapital (px) pada [paint], dihitung dari bentuk huruf F yang sebenarnya. */
+        fun capHeightPx(paint: Paint): Float {
+            val path = Path()
+            paint.getTextPath("F", 0, 1, 0f, 0f, path)
+            val bounds = RectF()
+            path.computeBounds(bounds, true)
+            return -bounds.top
+        }
     }
 }
