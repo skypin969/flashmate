@@ -24,6 +24,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -60,12 +61,18 @@ class MainActivity : FlasherBase() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // Latar beranda digambar sampai ke belakang status bar dan bar status dibuat transparan,
-        // supaya warna atas layar menyatu dengan area kamera. Ini dipasang setelah super.onCreate,
-        // karena FlasherBase mengisi warna bar dengan warna standar.
+        // Latar beranda digambar sampai ke belakang bar status dan bar navigasi, dan keduanya dibuat transparan,
+        // supaya warna atas dan bawah layar menyatu dengan area kamera dan tepi bawah layar.
+        // Ini dipasang setelah super.onCreate, karena FlasherBase mengisi warna bar dengan warna standar.
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
         window.statusBarColor = Color.TRANSPARENT
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        window.navigationBarColor = Color.TRANSPARENT
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        if (Build.VERSION.SDK_INT >= 29) {
+            // Tanpa ini, Android menambahkan lapisan gelap di atas bar yang transparan
+            window.setStatusBarContrastEnforced(false)
+            window.setNavigationBarContrastEnforced(false)
+        }
         buildUi()
         refresh()
     }
@@ -366,11 +373,17 @@ class MainActivity : FlasherBase() {
         return if (id > 0) resources.getDimensionPixelSize(id) else 0
     }
 
+    /** Tinggi bar navigasi dalam piksel, supaya isi paling bawah tidak tertutup bar navigasi. */
+    private fun navigationBarHeight(): Int {
+        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
+    }
+
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            // Isi mulai di bawah status bar, sedangkan latar tetap naik sampai ke atas layar
-            setPadding(dp(18), statusBarHeight() + dp(4), dp(18), dp(20))
+            // Isi mulai di bawah status bar dan berhenti di atas bar navigasi; latarnya sampai ke tepi layar
+            setPadding(dp(18), statusBarHeight() + dp(4), dp(18), navigationBarHeight() + dp(20))
         }
 
         // Header: "√-" oranye yang berdenyut pelan, nama aplikasi bergradasi, dan pilihan bahasa
