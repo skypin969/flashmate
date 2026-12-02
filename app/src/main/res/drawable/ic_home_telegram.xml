@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo pesawat kertas Telegram: diputar -20 derajat dan dipindah supaya pas di tengah ubin, ujungnya ke kanan atas -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:pivotX="12.5"
+        android:pivotY="12"
+        android:rotation="-20"
+        android:translateX="1.03"
+        android:translateY="-3.59">
+        <path
+            android:fillColor="#0A0F1A"
+            android:pathData="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
+    </group>
+</vector>

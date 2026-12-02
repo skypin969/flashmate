@@ -167,28 +167,41 @@ class MainActivity : FlasherBase() {
         recreate()
     }
 
-    /** Pilihan bahasa ID | EN. Yang aktif berwarna oranye. */
+    /** Pilihan bahasa ID | EN. Yang aktif berwarna oranye dengan cahaya tipis. */
     private fun langSwitch(): LinearLayout {
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = rounded(Color.argb(15, 255, 255, 255), 999, Color.argb(36, 255, 255, 255))
+            background = rounded(Color.argb(20, 255, 255, 255), 999, Color.argb(46, 255, 255, 255))
             setPadding(dp(3), dp(3), dp(3), dp(3))
+            elevation = dp(6).toFloat()
         }
-        for (code in listOf("id", "en")) {
+        for ((index, code) in listOf("id", "en").withIndex()) {
             val on = Session.lang == code
             val seg = textLine(
-                code.uppercase(), 12f, medium = true,
-                color = if (on) HOME_INK else Color.argb(179, 255, 255, 255),
-                mono = true
+                code.uppercase(), 13f,
+                color = if (on) HOME_INK else Color.argb(219, 255, 255, 255)
             ).apply {
+                typeface = Fonts.bold
+                letterSpacing = 0.08f
                 gravity = Gravity.CENTER
-                setPadding(dp(10), dp(4), dp(10), dp(4))
+                minimumWidth = dp(44)
+                setPadding(dp(12), 0, dp(12), 0)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)).apply {
+                    if (index > 0) marginStart = dp(3)
+                }
                 background = if (on) {
                     GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(HOME_ORANGE, HOME_DEEP)).apply {
                         cornerRadius = dp(999).toFloat()
                     }
                 } else {
                     null
+                }
+                if (on) {
+                    elevation = dp(4).toFloat()
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        outlineAmbientShadowColor = HOME_GLOW
+                        outlineSpotShadowColor = HOME_GLOW
+                    }
                 }
                 setOnClickListener { changeLang(code) }
             }
@@ -222,13 +235,11 @@ class MainActivity : FlasherBase() {
         return row
     }
 
-    /** Baris menu atau kontak: lencana, judul, keterangan, dan panah. */
+    /** Baris menu atau kontak: ikon, judul, keterangan, dan panah. */
     private fun homeRow(
-        badge: String,
+        icon: Int,
         title: String,
         sub: String,
-        tile: Drawable,
-        badgeText: Int,
         onClick: () -> Unit
     ): LinearLayout {
         val row = LinearLayout(this).apply {
@@ -249,17 +260,11 @@ class MainActivity : FlasherBase() {
             setOnClickListener { onClick() }
             layoutParams = lp(top = 10)
         }
-        row.addView(textLine(badge, 13f, color = badgeText).apply {
-            typeface = Fonts.bold
-            letterSpacing = 0.05f
-            gravity = Gravity.CENTER
-            background = tile
-            layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
-        })
+        row.addView(iconTile(icon))
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(12)
+                marginStart = dp(14)
             }
         }
         col.addView(textLine(title, 16f, color = Color.WHITE).apply { typeface = Fonts.bold })
@@ -267,27 +272,67 @@ class MainActivity : FlasherBase() {
             setPadding(0, dp(3), 0, 0)
         })
         row.addView(col)
-        row.addView(textLine("›", 17f, color = Color.WHITE).apply {
-            gravity = Gravity.CENTER
-            background = rounded(Color.argb(18, 255, 255, 255), 999, Color.argb(36, 255, 255, 255))
-            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
-        })
+        row.addView(chevronBadge())
         return row
     }
 
-    /** Ubin oranye untuk menu: gradasi dari oranye ke peach. */
-    private fun orangeTile(): GradientDrawable = GradientDrawable(
-        GradientDrawable.Orientation.TL_BR,
-        intArrayOf(HOME_ORANGE, HOME_PEACH)
-    ).apply { cornerRadius = dp(16).toFloat() }
+    /** Gambar vektor dari res/drawable, dipakai sebagai ikon di dalam ubin. */
+    private fun glyph(res: Int): Drawable = resources.getDrawable(res, theme)
 
-    /** Ubin putih transparan untuk kontak. */
-    private fun glassTile(): GradientDrawable = GradientDrawable(
-        GradientDrawable.Orientation.TL_BR,
-        intArrayOf(Color.argb(56, 255, 255, 255), Color.argb(20, 255, 255, 255))
-    ).apply {
-        cornerRadius = dp(16).toFloat()
-        setStroke(dp(1), Color.argb(51, 255, 255, 255))
+    /**
+     * Ubin ikon 52 dp: kotak membulat dengan gradasi oranye ke peach dan ikon gelap di tengah.
+     * Ada cincin oranye tipis di sekelilingnya dan cahaya oranye di bawahnya, seperti di mockup.
+     */
+    private fun iconTile(res: Int): FrameLayout {
+        val halo = View(this).apply {
+            background = rounded(Color.argb(36, 255, 105, 0), 20, null)
+            layoutParams = FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER)
+        }
+        val tile = View(this).apply {
+            background = LayerDrawable(arrayOf<Drawable>(
+                GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(HOME_ORANGE, HOME_PEACH)).apply {
+                    cornerRadius = dp(16).toFloat()
+                },
+                glyph(res)
+            )).apply {
+                setLayerInset(1, dp(14), dp(14), dp(14), dp(14))
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER)
+            elevation = dp(6).toFloat()
+            if (Build.VERSION.SDK_INT >= 28) {
+                outlineAmbientShadowColor = HOME_GLOW
+                outlineSpotShadowColor = HOME_GLOW
+            }
+        }
+        return FrameLayout(this).apply {
+            clipChildren = false
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+            addView(halo)
+            addView(tile)
+        }
+    }
+
+    /** Panah di kanan baris: lingkaran kaca dengan cincin peach dan cahaya oranye tipis. */
+    private fun chevronBadge(): View {
+        val fill = GradientDrawable().apply {
+            setGradientType(GradientDrawable.RADIAL_GRADIENT)
+            setGradientCenter(0.3f, 0.24f)
+            setGradientRadius(dp(23).toFloat())
+            setColors(intArrayOf(Color.argb(61, 255, 226, 194), Color.argb(15, 255, 255, 255)))
+            setShape(GradientDrawable.OVAL)
+            setStroke(dp(1), Color.argb(204, 255, 205, 160))
+        }
+        return View(this).apply {
+            background = LayerDrawable(arrayOf<Drawable>(fill, glyph(R.drawable.ic_home_chevron))).apply {
+                setLayerInset(1, dp(7), dp(7), dp(7), dp(7))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+            elevation = dp(4).toFloat()
+            if (Build.VERSION.SDK_INT >= 28) {
+                outlineAmbientShadowColor = Color.argb(82, 255, 179, 107)
+                outlineSpotShadowColor = Color.argb(82, 255, 179, 107)
+            }
+        }
     }
 
     /** Kotak putus-putus untuk catatan sebelum flash. */
@@ -577,20 +622,17 @@ class MainActivity : FlasherBase() {
         }
         menuGroup.addView(sectionLabel(tr("Menu", "Menu")))
         menuGroup.addView(homeRow(
-            "IMG", "FLASH FILE IMG",
-            tr("isi nama partisi, pilih file .img", "enter the partition name, pick a .img file"),
-            orangeTile(), HOME_INK
+            R.drawable.ic_home_disc, "FLASH FILE IMG",
+            tr("isi nama partisi, pilih file .img", "enter the partition name, pick a .img file")
         ) { openScreen(FlashImgActivity::class.java) })
         menuGroup.addView(homeRow(
-            "ROM", "FLASH FASTBOOT ROM",
-            tr("pilih folder, lalu jalankan", "pick a folder, then run it"),
-            orangeTile(), HOME_INK
+            R.drawable.ic_home_chip, "FLASH FASTBOOT ROM",
+            tr("pilih folder, lalu jalankan", "pick a folder, then run it")
         ) { openScreen(FlashRomActivity::class.java) })
         // ADB sideload: tidak perlu CEK FASTBOOT, layar itu memeriksa perangkat ADB sendiri
         menuGroup.addView(homeRow(
-            "SDL", "ADB SIDELOAD",
-            tr("kirim file .zip dari recovery lewat adb", "send a .zip file from recovery over adb"),
-            orangeTile(), HOME_INK
+            R.drawable.ic_home_tray, "ADB SIDELOAD",
+            tr("kirim file .zip dari recovery lewat adb", "send a .zip file from recovery over adb")
         ) { startActivity(Intent(this, AdbSideloadActivity::class.java)) })
         root.addView(menuGroup)
 
@@ -602,6 +644,9 @@ class MainActivity : FlasherBase() {
         ).apply {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = dashedBox()
+            // Ikon gembok kecil di sebelah kiri teks, seperti di mockup
+            compoundDrawablePadding = dp(8)
+            setCompoundDrawablesWithIntrinsicBounds(glyph(R.drawable.ic_home_lock), null, null, null)
             layoutParams = lp(top = 16)
         }
         root.addView(lockNote)
@@ -612,10 +657,10 @@ class MainActivity : FlasherBase() {
             layoutParams = lp()
         }
         contactGroup.addView(sectionLabel(tr("Kontak", "Contact")))
-        contactGroup.addView(homeRow("TG", "Telegram", "@Skypin969", glassTile(), Color.WHITE) {
+        contactGroup.addView(homeRow(R.drawable.ic_home_telegram, "Telegram", "@Skypin969") {
             openUrl("https://t.me/Skypin969")
         })
-        contactGroup.addView(homeRow("GH", "GitHub", "github.com/skypin969", glassTile(), Color.WHITE) {
+        contactGroup.addView(homeRow(R.drawable.ic_home_github, "GitHub", "github.com/skypin969") {
             openUrl("https://github.com/skypin969")
         })
         root.addView(contactGroup)
@@ -634,6 +679,9 @@ class MainActivity : FlasherBase() {
             layoutParams = lp(top = 16)
             addView(textLine(tr("Peringatan", "Warning"), 13f, medium = true, color = HOME_WARN).apply {
                 typeface = Fonts.bold
+                // Ikon segitiga peringatan di kiri judul; warnanya tetap kuning
+                compoundDrawablePadding = dp(8)
+                setCompoundDrawablesWithIntrinsicBounds(glyph(R.drawable.ic_home_alert), null, null, null)
             })
             addView(textLine(
                 tr("Flashing selalu punya risiko, misalnya perangkat tidak bisa menyala atau data hilang. " +
