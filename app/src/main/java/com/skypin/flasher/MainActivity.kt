@@ -14,7 +14,11 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.Matrix
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.SweepGradient
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -24,6 +28,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.animation.LinearInterpolator
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -55,6 +60,12 @@ class MainActivity : FlasherBase() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Latar beranda digambar sampai ke belakang status bar dan bar status dibuat transparan,
+        // supaya warna atas layar menyatu dengan area kamera. Ini dipasang setelah super.onCreate,
+        // karena FlasherBase mengisi warna bar dengan warna standar.
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        window.statusBarColor = Color.TRANSPARENT
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         buildUi()
         refresh()
     }
@@ -349,14 +360,20 @@ class MainActivity : FlasherBase() {
             .start()
     }
 
+    /** Tinggi status bar dalam piksel, supaya isi beranda mulai tepat di bawahnya. */
+    private fun statusBarHeight(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
+    }
+
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            // Jarak atas dibuat kecil supaya isi halaman naik
-            setPadding(dp(18), dp(4), dp(18), dp(20))
+            // Isi mulai di bawah status bar, sedangkan latar tetap naik sampai ke atas layar
+            setPadding(dp(18), statusBarHeight() + dp(4), dp(18), dp(20))
         }
 
-        // Header: "√-" oranye yang berdenyut pelan, nama aplikasi putih, dan pilihan bahasa
+        // Header: "√-" oranye yang berdenyut pelan, nama aplikasi bergradasi, dan pilihan bahasa
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -369,11 +386,15 @@ class MainActivity : FlasherBase() {
         }
         val sym = textLine("√-", 24f, medium = true, color = HOME_ORANGE)
         titleRow.addView(sym)
-        titleRow.addView(textLine("Flashmate", 24f, medium = true, color = Color.WHITE).apply {
+        // Nama aplikasi diberi gradasi oranye ke peach, sama seperti angka perangkat.
+        // Warna putih polos terlihat kurang pas di sebelah "√-" yang oranye.
+        val appName = textLine("Flashmate", 24f, medium = true, color = Color.WHITE).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 marginStart = dp(6)
             }
-        })
+        }
+        applyOrangeText(appName)
+        titleRow.addView(appName)
         header.addView(titleRow)
         header.addView(langSwitch())
         root.addView(header)
@@ -385,7 +406,7 @@ class MainActivity : FlasherBase() {
             start()
         }
 
-        // Kartu perangkat: tepi oranye, cahaya di pojok kiri atas, dan garis cahaya yang berjalan di atasnya
+        // Kartu perangkat: tepi oranye, cahaya di pojok kiri atas, dan cahaya yang berjalan mengikuti garis tepi
         val cardFrame = FrameLayout(this).apply { layoutParams = lp(top = 16) }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -446,21 +467,19 @@ class MainActivity : FlasherBase() {
         card.addView(bootRow)
         cardFrame.addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
 
-        val sweep = View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.argb(0, 255, 179, 107), HOME_PEACH, Color.argb(0, 255, 179, 107))
-            )
-            layoutParams = FrameLayout.LayoutParams(dp(120), dp(2), Gravity.TOP)
-        }
-        cardFrame.addView(sweep)
-        cardFrame.post {
-            homeAnimators += ObjectAnimator.ofFloat(sweep, "translationX", -dp(120).toFloat(), cardFrame.width.toFloat()).apply {
-                duration = 4000L
-                startDelay = 1200L
-                repeatCount = ValueAnimator.INFINITE
-                start()
-            }
+        // Cahaya yang berjalan mengelilingi garis tepi kartu, mengikuti sudut membulatnya.
+        // Radius 23 dp = radius kartu (24 dp) dikurangi setengah garis (1 dp), supaya pas di garis tepi.
+        val beamDrawable = BorderBeamDrawable(dp(23).toFloat(), dp(2).toFloat())
+        cardFrame.addView(View(this).apply {
+            background = beamDrawable
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        })
+        homeAnimators += ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = 4000L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { beamDrawable.setAngle(it.animatedValue as Float) }
+            start()
         }
         homeAnimators += ValueAnimator.ofInt(110, 255).apply {
             duration = 1800L
@@ -662,6 +681,76 @@ private class BoltDrawable(boltColor: Int) : Drawable() {
 
     override fun setColorFilter(colorFilter: ColorFilter?) {
         paint.colorFilter = colorFilter
+    }
+
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+// Warna cahaya yang berjalan di garis tepi kartu perangkat
+private val BEAM_OFF: Int = Color.argb(0, 255, 105, 0)
+private val BEAM_TAIL: Int = Color.argb(150, 255, 105, 0)
+private val BEAM_HEAD: Int = Color.argb(255, 255, 236, 214)
+private val BEAM_HEAD_OFF: Int = Color.argb(0, 255, 236, 214)
+
+/**
+ * Cahaya yang berjalan mengelilingi garis tepi kartu. Warnanya diputar mengelilingi pusat,
+ * sedangkan bentuk garisnya tetap, jadi cahaya selalu mengikuti sudut membulat kartu.
+ */
+private class BorderBeamDrawable(private val radius: Float, private val lineWidth: Float) : Drawable() {
+    private val rect = RectF()
+    private val matrix = Matrix()
+    private var sweep: SweepGradient? = null
+    private var angle = 0f
+
+    // Garis inti yang terang
+    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = lineWidth
+    }
+    // Sinar tipis di sekitar garis inti, dibuat lebih redup
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = lineWidth * 3f
+        alpha = 120
+    }
+
+    fun setAngle(degrees: Float) {
+        angle = degrees
+        invalidateSelf()
+    }
+
+    override fun onBoundsChange(bounds: Rect) {
+        super.onBoundsChange(bounds)
+        // Garis digambar di tengah lebarnya, supaya pas di atas garis tepi kartu
+        rect.set(bounds)
+        rect.inset(lineWidth / 2f, lineWidth / 2f)
+        // Dari sudut ke sudut: transparan, lalu cahaya terang di ujung depannya
+        val shader = SweepGradient(
+            bounds.exactCenterX(),
+            bounds.exactCenterY(),
+            intArrayOf(BEAM_OFF, BEAM_OFF, BEAM_TAIL, BEAM_HEAD, BEAM_HEAD_OFF),
+            floatArrayOf(0f, 0.88f, 0.94f, 0.98f, 1f)
+        )
+        sweep = shader
+        corePaint.shader = shader
+        glowPaint.shader = shader
+    }
+
+    override fun draw(canvas: Canvas) {
+        val s = sweep ?: return
+        matrix.setRotate(angle, bounds.exactCenterX(), bounds.exactCenterY())
+        s.setLocalMatrix(matrix)
+        canvas.drawRoundRect(rect, radius, radius, glowPaint)
+        canvas.drawRoundRect(rect, radius, radius, corePaint)
+    }
+
+    override fun setAlpha(alpha: Int) {
+        corePaint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        corePaint.colorFilter = colorFilter
+        glowPaint.colorFilter = colorFilter
     }
 
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
