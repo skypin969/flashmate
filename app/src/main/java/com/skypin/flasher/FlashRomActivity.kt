@@ -574,7 +574,7 @@ class FlashRomActivity : FlasherBase() {
             background = romRowBg(12, RomColor.BACK_BORDER)
             setPadding(dp(16), 0, dp(16), 0)
             addView(
-                PathIcon(this@FlashRomActivity, RomColor.ORANGE, 2.2f) { warnPath(it) },
+                PathIcon(this@FlashRomActivity, RomColor.ORANGE, 2.2f) { urutanWarnPath(it) },
                 LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) }
             )
             addView(heading)
@@ -618,12 +618,15 @@ class FlashRomActivity : FlasherBase() {
             )
         )
 
+        // Tinggi baris dan catatan dikunci sama dengan mockup: langkah 62, 134, 80, 62 dp; catatan 116, 134 dp
+        val stepHeights = intArrayOf(62, 134, 80, 62)
+        val noteHeights = intArrayOf(116, 134)
         val stepsBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             stepTexts.forEachIndexed { i, text ->
                 addView(
                     urutanStepRow(i + 1, text),
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(stepHeights[i])).apply {
                         if (i > 0) topMargin = dp(8)
                     }
                 )
@@ -634,7 +637,7 @@ class FlashRomActivity : FlasherBase() {
             noteTexts.forEachIndexed { i, text ->
                 addView(
                     urutanNote(text),
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(noteHeights[i])).apply {
                         if (i > 0) topMargin = dp(8)
                     }
                 )
@@ -646,7 +649,8 @@ class FlashRomActivity : FlasherBase() {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             background = romCard(24, ring = true)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            // Garis tepi 2 dp ditambah ruang isi 14 dp, jadi isi mulai 16 dp dari tepi kartu, sama dengan mockup
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             addView(
                 stepsBlock,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -662,10 +666,12 @@ class FlashRomActivity : FlasherBase() {
             clipChildren = false
             addView(
                 cardBody,
-                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             )
             addView(romBeam(24))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            // Tinggi dikunci 662 dp seperti mockup. Garis berjalan mengambil sisa tinggi yang ada,
+            // jadi tanpa tinggi tetap, bingkai ini memanjang dan tombol Kembali terdorong ke bawah.
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(662)).apply {
                 topMargin = dp(14)
             }
         }
@@ -675,6 +681,9 @@ class FlashRomActivity : FlasherBase() {
         // Tombol Kembali di bawah kartu, di tengah. Menutup layar urutan aman.
         val backBtn = romBackButton { hideUrutanScreen() }.apply {
             clipChildren = false
+            // Tombol ini hanya diketuk, tidak perlu fokus. Dengan fokus, layar gulir bisa melompat ke sini.
+            isFocusable = false
+            isFocusableInTouchMode = false
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply {
                 topMargin = dp(16)
             }
@@ -682,11 +691,10 @@ class FlashRomActivity : FlasherBase() {
         softShadow(backBtn, 0, 12, 0, cast = false)
         softShadow(backBtn.getChildAt(0), 12, 6, 0x47000000)
 
-        // Isi dipusatkan di tengah layar. Jarak atas dan bawah sama, di luar bar status atau bar navigasi.
+        // Isi dipusatkan. Tinggi kolom mengikuti isinya: kalau muat, isi berada di tengah; kalau tidak muat, bisa digulir.
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(16), dp(16), dp(16), dp(16))
             addView(headRow)
             addView(cardFrame)
             addView(backBtn)
@@ -695,15 +703,20 @@ class FlashRomActivity : FlasherBase() {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             isClickable = true
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             background = romBackground()
             addView(
                 column,
-                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
             )
             setOnApplyWindowInsetsListener { _, insets ->
-                // Setinggi bar status atau bar navigasi yang lebih tinggi, ditambah 16 dp di atas dan di bawah
-                val edge = Math.max(insets.systemWindowInsetTop, insets.systemWindowInsetBottom) + dp(16)
-                column.setPadding(dp(16), edge, dp(16), edge)
+                // Jarak dari bar status ke judul dan dari tombol ke bar navigasi dibuat sama, ditambah 4 dp
+                column.setPadding(
+                    dp(16),
+                    insets.systemWindowInsetTop + dp(4),
+                    dp(16),
+                    insets.systemWindowInsetBottom + dp(4)
+                )
                 insets
             }
         }
@@ -723,7 +736,8 @@ class FlashRomActivity : FlasherBase() {
             setColor(0x1FFFFFFF)
             cornerRadius = dp(12).toFloat()
         }
-        val numberTile = textLine("$number", 16f, medium = true, color = RomColor.PEACH).apply {
+        val numberTile = textLine("$number", 16f, color = RomColor.PEACH).apply {
+            typeface = Fonts.bold // tebal 800, sama dengan mockup
             gravity = Gravity.CENTER
             background = LayerDrawable(arrayOf<Drawable>(shine, face)).apply {
                 setLayerInset(1, 0, dp(1), 0, 0)
@@ -745,16 +759,30 @@ class FlashRomActivity : FlasherBase() {
                 cornerRadius = dp(18).toFloat()
                 setStroke(dp(1), 0x17FFFFFF)
             }
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            // Garis 1 dp ditambah ruang isi 14 dp ke samping dan 12 dp ke atas-bawah, sama dengan mockup
+            setPadding(dp(15), dp(13), dp(15), dp(13))
             addView(numberTile)
             addView(label)
         }
     }
 
+    /** Segitiga peringatan untuk judul, bentuknya sama dengan mockup. Tidak memakai warnPath agar tombol peringatan tidak ikut berubah. */
+    private fun urutanWarnPath(s: Float): Path = Path().apply {
+        moveTo(12f * s, 3.6f * s)
+        lineTo(21.4f * s, 19.8f * s)
+        lineTo(2.6f * s, 19.8f * s)
+        close()
+        moveTo(12f * s, 9.4f * s)
+        lineTo(12f * s, 14.2f * s)
+        moveTo(12f * s, 16.9f * s)
+        lineTo(12f * s, 17.2f * s)
+    }
+
     /** Catatan oranye di bawah langkah: latar gradasi oranye lembut dengan garis tepi tipis. */
     private fun urutanNote(text: String): TextView =
         textLine(text, 13f, color = RomColor.PEACH).apply {
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            // Garis 1 dp ditambah ruang isi 14 dp ke samping dan 12 dp ke atas-bawah, sama dengan mockup
+            setPadding(dp(15), dp(13), dp(15), dp(13))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(Color.argb(36, 255, 179, 107), Color.argb(13, 255, 179, 107))
