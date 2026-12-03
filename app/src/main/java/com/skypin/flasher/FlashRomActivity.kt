@@ -952,7 +952,10 @@ class FlashRomActivity : FlasherBase() {
             ).apply { topMargin = dp(10) }
             visibility = View.GONE
         }
-        checkCard.addView(romCaption(tr("pemeriksaan file", "file check")))
+        // Label kartu pemeriksaan: tulisannya "Memeriksa file" dan naik 4 dp dari posisi biasa (Opsi 2 yang disetujui)
+        val checkLabel = romCaption(tr("Memeriksa file", "file check"))
+        checkLabel.translationY = -dp(4).toFloat()
+        checkCard.addView(checkLabel)
 
         progressBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         progressHead = textLine("", 14f, medium = true, color = RomColor.TEXT)
