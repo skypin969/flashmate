@@ -19,19 +19,18 @@ import kotlin.math.roundToInt
  * [capPx] adalah tinggi huruf kapital tulisan di sebelahnya. Tinggi logo dibuat [LOGO_HEIGHT_FACTOR]
  * kali tinggi huruf itu (logo A di mockup, sekitar +1 dp), dan tepi bawah logo duduk di [baselineInView].
  * Ujung bawah tanda √ turun sedikit melewati garis dasar; ruangnya ada di padding bawah kotak ini.
- * Cahaya berdenyut lewat [glow] dan digambar di dalam kotak ini, jadi tidak terpotong.
  */
-class LogoMarkView(context: Context, private val glowColor: Int, private val capPx: Float) : View(context) {
+class LogoMarkView(context: Context, private val capPx: Float) : View(context) {
 
     private val density = resources.displayMetrics.density
     private val padXf = PAD_X_DP * density
     private val padYf = PAD_Y_DP * density
 
-    /** Ruang kosong kiri dan kanan (px) untuk cahaya; dipakai sebagai margin negatif di MainActivity. */
+    /** Ruang kosong kiri dan kanan (px) di sekitar logo; dipakai sebagai margin negatif di MainActivity. */
     val padX: Int = padXf.roundToInt()
 
     /** Tinggi logo (px): sedikit lebih tinggi dari huruf kapital, sesuai logo A di mockup. */
-    private val logoPx = capPx * LOGO_HEIGHT_FACTOR
+    val logoPx: Float = capPx * LOGO_HEIGHT_FACTOR
 
     /** Garis dasar di dalam kotak ini (px): tepi bawah logo tepat di sini. */
     val baselineInView: Float
@@ -41,22 +40,10 @@ class LogoMarkView(context: Context, private val glowColor: Int, private val cap
     private val scale = logoPx / VIS_H
     private val markW = VIS_W * scale
 
-    /** Besar cahaya (px). Setiap perubahan langsung digambar ulang. */
-    var glow: Float = 0f
-        set(value) {
-            field = value
-            invalidate()
-        }
-
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-    }
-
-    init {
-        // Cahaya digambar di lapisan sendiri, supaya tidak terpotong saat berdenyut.
-        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -71,8 +58,6 @@ class LogoMarkView(context: Context, private val glowColor: Int, private val cap
         // Kotak tampak logo (termasuk tebal garisnya) dipetakan ke area logo di dalam kotak ini.
         fun px(x: Float) = (x - VIS_X) * scale + padXf
         fun py(y: Float) = (y - VIS_Y) * scale + padYf
-
-        if (glow > 0f) paint.setShadowLayer(glow, 0f, 0f, glowColor) else paint.clearShadowLayer()
 
         // Semua garis memakai warna oranye yang sama dengan huruf F, dari #FF6900 ke #FF720E.
         paint.shader = LinearGradient(px(VIS_X), 0f, px(VIS_X + VIS_W), 0f, COLOR_LOGO_START, COLOR_LOGO_END, Shader.TileMode.CLAMP)
@@ -124,6 +109,15 @@ class LogoMarkView(context: Context, private val glowColor: Int, private val cap
         fun capHeightPx(paint: Paint): Float {
             val path = Path()
             paint.getTextPath("F", 0, 1, 0f, 0f, path)
+            val bounds = RectF()
+            path.computeBounds(bounds, true)
+            return -bounds.top
+        }
+
+        /** Tinggi huruf kecil l (px) di atas garis dasar pada [paint], dihitung dari bentuk huruf l yang sebenarnya. */
+        fun letterTopPx(paint: Paint): Float {
+            val path = Path()
+            paint.getTextPath("l", 0, 1, 0f, 0f, path)
             val bounds = RectF()
             path.computeBounds(bounds, true)
             return -bounds.top

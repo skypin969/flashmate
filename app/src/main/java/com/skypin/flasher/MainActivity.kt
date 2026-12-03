@@ -435,7 +435,7 @@ class MainActivity : FlasherBase() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = lp()
-            // Cahaya logo boleh melewati tepi baris, tidak dipotong.
+            // Ruang kosong di sekitar logo boleh melewati tepi baris, tidak dipotong.
             clipChildren = false
         }
         val titleRow = LinearLayout(this).apply {
@@ -453,29 +453,24 @@ class MainActivity : FlasherBase() {
         }
         applyOrangeText(appName)
         // Logo "√" menggantikan huruf F: tingginya 1,059 kali huruf F (logo A di mockup), dan tepi bawahnya duduk di garis dasar tulisan.
-        val logo = LogoMarkView(this, HOME_GLOW, LogoMarkView.capHeightPx(appName.paint))
+        val logo = LogoMarkView(this, LogoMarkView.capHeightPx(appName.paint))
         titleRow.addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            // Logo digeser 4 dp ke kanan dari posisi semula. Ruang cahaya tetap diambil dari margin.
+            // Logo digeser 4 dp ke kanan dari posisi semula. Ruang kosong di sekitar logo tetap diambil dari margin.
             marginStart = dp(4) - logo.padX
             marginEnd = -logo.padX
         })
         titleRow.addView(appName)
         // Setelah tata letak, logo digeser vertikal agar garis dasarnya sama dengan garis dasar tulisan.
         fun alignLogoToBaseline() {
-            logo.translationY = (appName.top + appName.baseline).toFloat() - logo.baselineInView - logo.top
+            // Tepi atas logo dibuat lurus dengan tepi atas huruf l: logo turun sebesar selisih tinggi logo dan tinggi huruf l.
+            val letterTop = LogoMarkView.letterTopPx(appName.paint)
+            logo.translationY = (appName.top + appName.baseline).toFloat() - logo.baselineInView - logo.top + (logo.logoPx - letterTop)
         }
         appName.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> alignLogoToBaseline() }
         logo.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> alignLogoToBaseline() }
         header.addView(titleRow)
         header.addView(langSwitch())
         root.addView(header)
-        homeAnimators += ValueAnimator.ofFloat(dp(3).toFloat(), dp(6).toFloat()).apply {
-            duration = 2400L
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
-            addUpdateListener { logo.glow = it.animatedValue as Float }
-            start()
-        }
 
         // Kartu perangkat: tepi oranye, cahaya di pojok kiri atas, dan cahaya yang berjalan mengikuti garis tepi
         val cardFrame = FrameLayout(this).apply { layoutParams = lp(top = 16) }
@@ -496,15 +491,12 @@ class MainActivity : FlasherBase() {
         val cardTop = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            // Tulisan PERANGKAT tidak boleh dipotong di tepi kiri baris ini.
+            clipChildren = false
         }
-        val cardLabel = textLine(tr("Perangkat", "Device").uppercase(), 11f, color = Color.argb(217, 255, 255, 255)).apply {
-            typeface = Fonts.bold
-            letterSpacing = 0.16f
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        // Huruf pertama dibuat lurus dengan garis di kirinya: tulisan digeser sebesar jarak kosong bawaan huruf itu.
-        cardLabel.translationX = -inkLeftPx(cardLabel.paint, cardLabel.text.toString())
-        cardTop.addView(cardLabel)
+        // Huruf pertama "PERANGKAT" lurus dengan garis di kirinya. Tulisannya digambar sendiri (lihat TrackedLabel) supaya tidak terpotong.
+        val cardLabel = TrackedLabel(this, tr("Perangkat", "Device").uppercase(), 11f, 0.16f, Fonts.bold, Color.argb(217, 255, 255, 255))
+        cardTop.addView(cardLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         statusDot = GradientDrawable().apply {
             setShape(GradientDrawable.OVAL)
             setSize(dp(6), dp(6))
@@ -567,6 +559,7 @@ class MainActivity : FlasherBase() {
             setPadding(0, dp(10), 0, 0)
         }
         bootRow.addView(textLine("Bootloader", 13f, color = Color.argb(217, 255, 255, 255)).apply {
+            typeface = Fonts.bold
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         infoUnlock = textLine("", 13f, medium = true, color = Color.WHITE)
