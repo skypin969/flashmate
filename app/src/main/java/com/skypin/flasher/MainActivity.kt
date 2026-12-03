@@ -50,7 +50,8 @@ class MainActivity : FlasherBase() {
     private lateinit var statusBadge: TextView
     private lateinit var statusDot: GradientDrawable
     private lateinit var infoName: TextView
-    private lateinit var infoDetail: TextView
+    private lateinit var infoCodename: TextView
+    private lateinit var infoSerial: TextView
     private lateinit var infoUnlock: TextView
     private lateinit var lockNote: TextView
 
@@ -96,7 +97,10 @@ class MainActivity : FlasherBase() {
         statusDot.setColor(if (ok) HOME_PEACH else Color.parseColor("#A0A7B5"))
         infoName.text = if (t != null) marketName(t.product) else tr("Belum Dicek", "Not checked")
         applyOrangeText(infoName)
-        infoDetail.text = if (t != null) "${t.product} · ${t.serial}" else "-"
+        // Huruf pertama nama dibuat lurus dengan garis oranye di kirinya.
+        infoName.translationX = -inkLeftPx(infoName.paint, infoName.text.toString())
+        infoCodename.text = if (t != null) t.product else "-"
+        infoSerial.text = t?.serial ?: ""
         infoUnlock.text = unlockText()
         // Menu selalu bisa dibuka. Catatan ini hanya pengingat sampai perangkat dicek.
         lockNote.visibility = if (ok) View.GONE else View.VISIBLE
@@ -385,6 +389,16 @@ class MainActivity : FlasherBase() {
         }
     }
 
+    /** Jarak dari titik awal tulisan ke tepi kiri huruf pertamanya (px). Dipakai untuk meluruskan tepi huruf pertama dengan garis di kirinya. */
+    private fun inkLeftPx(paint: Paint, text: String): Float {
+        if (text.isEmpty()) return 0f
+        val path = Path()
+        paint.getTextPath(text, 0, 1, 0f, 0f, path)
+        val bounds = RectF()
+        path.computeBounds(bounds, true)
+        return bounds.left
+    }
+
     /** Blok beranda muncul pelan dari bawah, satu per satu. */
     private fun riseIn(view: View, index: Int) {
         view.alpha = 0f
@@ -483,11 +497,14 @@ class MainActivity : FlasherBase() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        cardTop.addView(textLine(tr("Perangkat", "Device").uppercase(), 11f, color = Color.argb(217, 255, 255, 255)).apply {
+        val cardLabel = textLine(tr("Perangkat", "Device").uppercase(), 11f, color = Color.argb(217, 255, 255, 255)).apply {
             typeface = Fonts.bold
             letterSpacing = 0.16f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
+        }
+        // Huruf pertama dibuat lurus dengan garis di kirinya: tulisan digeser sebesar jarak kosong bawaan huruf itu.
+        cardLabel.translationX = -inkLeftPx(cardLabel.paint, cardLabel.text.toString())
+        cardTop.addView(cardLabel)
         statusDot = GradientDrawable().apply {
             setShape(GradientDrawable.OVAL)
             setSize(dp(6), dp(6))
@@ -505,19 +522,43 @@ class MainActivity : FlasherBase() {
             setPadding(0, dp(14), 0, 0)
         }
         card.addView(infoName)
-        infoDetail = textLine("", 12f, color = Color.WHITE, mono = true).apply {
-            background = rounded(Color.argb(15, 255, 255, 255), 8, null)
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(6)
+        // Baris kode: garis oranye di kiri, lalu codename dan serial (usulan 2 di mockup).
+        val codeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(11)
             }
         }
-        card.addView(infoDetail)
+        codeRow.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(HOME_ORANGE, HOME_PEACH)).apply {
+                cornerRadius = dp(2).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(3), dp(36))
+        })
+        val codeText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(10)
+            }
+        }
+        infoCodename = textLine("", 15f, color = Color.parseColor("#FF8A3D")).apply {
+            typeface = Fonts.bold
+        }
+        codeText.addView(infoCodename)
+        infoSerial = textLine("", 12.5f, color = Color.argb(184, 255, 255, 255), mono = true).apply {
+            letterSpacing = 0.072f
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(2)
+            }
+        }
+        codeText.addView(infoSerial)
+        codeRow.addView(codeText)
+        card.addView(codeRow)
 
         card.addView(View(this).apply {
             setBackgroundColor(Color.argb(31, 255, 255, 255))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
-                topMargin = dp(14)
+                topMargin = dp(9)
             }
         })
         val bootRow = LinearLayout(this).apply {

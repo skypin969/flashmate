@@ -18,6 +18,7 @@ import kotlin.math.roundToInt
  *
  * [capPx] adalah tinggi huruf kapital tulisan di sebelahnya. Tinggi logo dibuat [LOGO_HEIGHT_FACTOR]
  * kali tinggi huruf itu (logo A di mockup, sekitar +1 dp), dan tepi bawah logo duduk di [baselineInView].
+ * Ujung bawah tanda √ turun sedikit melewati garis dasar; ruangnya ada di padding bawah kotak ini.
  * Cahaya berdenyut lewat [glow] dan digambar di dalam kotak ini, jadi tidak terpotong.
  */
 class LogoMarkView(context: Context, private val glowColor: Int, private val capPx: Float) : View(context) {
@@ -81,7 +82,7 @@ class LogoMarkView(context: Context, private val glowColor: Int, private val cap
         canvas.drawPath(Path().apply {
             moveTo(px(367f), py(533.5f))
             lineTo(px(395.6f), py(533.5f))
-            lineTo(px(446f), py(668f))
+            lineTo(px(446f), py(TIP_BOTTOM))
             lineTo(px(537f), py(410f))
         }, paint)
 
@@ -106,6 +107,9 @@ class LogoMarkView(context: Context, private val glowColor: Int, private val cap
 
         /** Tinggi logo dibanding tinggi huruf kapital: 17,92 dp dibagi 16,92 dp di mockup (logo A). */
         private const val LOGO_HEIGHT_FACTOR = 1.059f
+
+        /** Y ujung bawah V (satuan asli): 38 satuan di bawah garis dasar, sesuai tanda biru di mockup Revisi 3 (Opsi 2). Ruangnya ada di padding bawah kotak ini. */
+        private const val TIP_BOTTOM = 706f
 
         // Kotak tampak logo dalam satuan asli, termasuk tebal garisnya: x, y, lebar, tinggi.
         private const val VIS_X = 336.75f
