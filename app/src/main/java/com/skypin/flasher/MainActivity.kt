@@ -15,12 +15,11 @@ import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
 import android.graphics.PixelFormat
-import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.SweepGradient
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -881,17 +880,10 @@ private class AccentBar(context: Context) : View(context) {
     }
 }
 
-// Warna cahaya yang berjalan di garis tepi kartu perangkat
-private val BEAM_OFF: Int = Color.argb(0, 255, 105, 0)
-private val BEAM_TAIL: Int = Color.argb(150, 255, 105, 0)
-private val BEAM_HEAD: Int = Color.argb(255, 255, 236, 214)
-private val BEAM_HEAD_OFF: Int = Color.argb(0, 255, 236, 214)
-// Satu putaran cahaya: 4 detik, sama seperti mockup Opsi 1
-private const val BEAM_PERIOD_MS = 4000L
-
 /**
- * Cahaya yang berjalan mengelilingi garis tepi kartu. Warnanya diputar mengelilingi pusat,
- * sedangkan bentuk garisnya tetap, jadi cahaya selalu mengikuti sudut membulat kartu.
+ * Cahaya yang berjalan mengelilingi garis tepi kartu. Cahaya bergerak dengan jarak yang sama di setiap titik garis,
+ * bukan dengan sudut, jadi kecepatannya tetap di lengkungan dan di sisi lurus. Bentuknya sama seperti sebelumnya:
+ * ekor redup di belakang, kepala terang di depan, dan sinar luar yang kabur.
  */
 private class BorderBeamDrawable(
     private val radius: Float,
@@ -899,59 +891,128 @@ private class BorderBeamDrawable(
     private val glowWidth: Float,
     private val glowBlur: Float
 ) : Drawable() {
+
+    /** Potongan garis dengan satu warna. uFrom dan uTo adalah jarak di belakang kepala. */
+    private class Piece(val uFrom: Float, val uTo: Float, val color: Int)
+
+    companion object {
+        // Satu putaran: 5 detik
+        private const val PERIOD_MS = 5000L
+        // Panjang sinar di depan kepala dan panjang ekor, sebagai bagian dari keliling
+        private const val AHEAD = 0.02f
+        private const val TAIL = 0.11f
+        // Bagian ekor yang masih terang: 40% dari panjang ekor
+        private const val RAMP = 0.044f
+        private const val CORE_PIECES = 32
+        private const val GLOW_PIECES = 8
+        // Sinar luar memakai alpha 140 (sekitar 0,55), sama seperti sebelumnya
+        private const val GLOW_ALPHA = 0.549f
+    }
+
     private val rect = RectF()
-    private val glowRect = RectF()
-    // Jari-jari sinar luar dibuat supaya tepi luarnya sama dengan tepi luar garis inti
-    private val glowRadius = radius + lineWidth / 2f - glowWidth / 2f
-    private val matrix = Matrix()
-    private var sweep: SweepGradient? = null
-    // Waktu mulai putaran. Sudut dihitung dari waktu nyata, jadi tidak ikut skala animasi di pengaturan HP
+    private val path = Path()
+    private val measure = PathMeasure()
+    private val piece = Path()
+    private var length = 0f
+    private val corePieces = ArrayList<Piece>()
+    private val glowPieces = ArrayList<Piece>()
     private val startMs = SystemClock.uptimeMillis()
 
-    // Garis inti yang terang
     private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = lineWidth
+        strokeCap = Paint.Cap.BUTT
     }
-    // Sinar luar yang lebih tebal, diburamkan, dan sedikit transparan (sama seperti mockup Opsi 1)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = glowWidth
+        strokeCap = Paint.Cap.BUTT
         maskFilter = BlurMaskFilter(glowBlur, BlurMaskFilter.Blur.NORMAL)
-        alpha = 140
     }
 
     override fun onBoundsChange(bounds: Rect) {
         super.onBoundsChange(bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) {
+            length = 0f
+            return
+        }
         // Garis digambar di tengah lebarnya, supaya pas di atas garis tepi kartu
         rect.set(bounds)
         rect.inset(lineWidth / 2f, lineWidth / 2f)
-        glowRect.set(bounds)
-        glowRect.inset(glowWidth / 2f, glowWidth / 2f)
-        // Dari sudut ke sudut: transparan, lalu cahaya terang di ujung depannya
-        val shader = SweepGradient(
-            bounds.exactCenterX(),
-            bounds.exactCenterY(),
-            intArrayOf(BEAM_OFF, BEAM_OFF, BEAM_TAIL, BEAM_HEAD, BEAM_HEAD_OFF),
-            floatArrayOf(0f, 0.88f, 0.94f, 0.98f, 1f)
-        )
-        sweep = shader
-        corePaint.shader = shader
-        glowPaint.shader = shader
+        path.reset()
+        path.addRoundRect(rect, radius, radius, Path.Direction.CW)
+        measure.setPath(path, true)
+        length = measure.length
+        corePieces.clear()
+        glowPieces.clear()
+        buildPieces(corePieces, CORE_PIECES, 1f)
+        buildPieces(glowPieces, GLOW_PIECES, GLOW_ALPHA)
     }
 
+    /** Membagi sinar menjadi potongan kecil, masing-masing dengan warnanya sendiri. */
+    private fun buildPieces(list: MutableList<Piece>, count: Int, alphaMul: Float) {
+        val from = -AHEAD * length
+        val step = (TAIL * length - from) / count
+        for (k in 0 until count) {
+            val u0 = from + step * k
+            val u1 = u0 + step
+            val c = colorAt((u0 + u1) / 2f)
+            val a = (Color.alpha(c) * alphaMul).toInt()
+            list.add(Piece(u0, u1, Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))))
+        }
+    }
+
+    /** Warna sinar pada jarak u dari kepala. Nilai u negatif berarti di depan kepala. */
+    private fun colorAt(u: Float): Int {
+        val ramp = RAMP * length
+        val tail = TAIL * length
+        return when {
+            u < 0f -> {
+                val t = Math.min(1f, -u / (AHEAD * length))
+                Color.argb(alphaByte(1f - t), 255, 236, 214)
+            }
+            u < ramp -> {
+                val t = u / ramp
+                Color.argb(alphaByte(1f - 0.412f * t), 255, (236f - 131f * t).toInt(), (214f - 214f * t).toInt())
+            }
+            else -> {
+                val t = Math.min(1f, (u - ramp) / (tail - ramp))
+                Color.argb(alphaByte(0.588f * (1f - t)), 255, 105, 0)
+            }
+        }
+    }
+
+    private fun alphaByte(a: Float): Int = (a.coerceIn(0f, 1f) * 255f).toInt()
+
     override fun draw(canvas: Canvas) {
-        val s = sweep ?: return
-        // Sudut dihitung dari waktu nyata: satu putaran = BEAM_PERIOD_MS, jadi tidak ikut skala animasi HP
-        val elapsed = (SystemClock.uptimeMillis() - startMs) % BEAM_PERIOD_MS
-        val angle = elapsed * 360f / BEAM_PERIOD_MS
-        // Mulai dari atas (jam 12) seperti mockup; SweepGradient mulai dari kanan (jam 3), jadi diputar -90 derajat
-        matrix.setRotate(angle - 90f, bounds.exactCenterX(), bounds.exactCenterY())
-        s.setLocalMatrix(matrix)
-        canvas.drawRoundRect(glowRect, glowRadius, glowRadius, glowPaint)
-        canvas.drawRoundRect(rect, radius, radius, corePaint)
-        // Minta gambar berikutnya, supaya garis terus berputar
+        if (length <= 0f) return
+        val elapsed = (SystemClock.uptimeMillis() - startMs) % PERIOD_MS
+        // Posisi kepala dalam jarak: satu putaran penuh = satu keliling, jadi kecepatannya sama di mana pun
+        val head = elapsed.toFloat() * length / PERIOD_MS
+        for (p in glowPieces) drawPiece(canvas, p, head, glowPaint)
+        for (p in corePieces) drawPiece(canvas, p, head, corePaint)
+        // Minta gambar berikutnya, supaya cahaya terus berjalan
         invalidateSelf()
+    }
+
+    private fun drawPiece(canvas: Canvas, p: Piece, head: Float, paint: Paint) {
+        piece.reset()
+        addArc(head - p.uTo, head - p.uFrom)
+        paint.color = p.color
+        canvas.drawPath(piece, paint)
+    }
+
+    /** Menambahkan potongan garis dari jarak a sampai b. Bila melewati titik awal, potongannya dibagi dua. */
+    private fun addArc(a: Float, b: Float) {
+        var s = a % length
+        if (s < 0f) s += length
+        val e = s + (b - a)
+        if (e <= length) {
+            measure.getSegment(s, e, piece, true)
+        } else {
+            measure.getSegment(s, length, piece, true)
+            measure.getSegment(0f, e - length, piece, false)
+        }
     }
 
     override fun setAlpha(alpha: Int) {
