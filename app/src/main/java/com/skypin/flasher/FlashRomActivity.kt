@@ -2,20 +2,26 @@ package com.skypin.flasher
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.PixelFormat
 import android.graphics.Shader
+import android.graphics.SweepGradient
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -166,8 +172,8 @@ class FlashRomActivity : FlasherBase() {
             cornerRadius = dp(cornerDp).toFloat()
         }
 
-    /** Kartu oranye-putih: garis pinggir gradasi (jika [ring]), isi gelap, cahaya kiri atas, dan pola sirkuit (jika [decor]). */
-    private fun romCard(radiusDp: Int, ring: Boolean, decor: Boolean = false): LayerDrawable {
+    /** Kartu oranye-putih: garis pinggir gradasi (jika [ring]), isi gelap, dan cahaya kiri atas. */
+    private fun romCard(radiusDp: Int, ring: Boolean): LayerDrawable {
         val inset = if (ring) dp(2) else 0
         val innerDp = if (ring) radiusDp - 2 else radiusDp
         val layers = mutableListOf<Drawable>()
@@ -184,15 +190,8 @@ class FlashRomActivity : FlasherBase() {
             cornerRadius = dp(innerDp).toFloat()
         })
         layers.add(radialGlow(RomColor.GLOW_CARD, 0f, 0f, 220, innerDp))
-        if (decor) layers.add(RomCircuitDrawable(resources.displayMetrics.density))
         val card = LayerDrawable(layers.toTypedArray())
         for (i in 1 until layers.size) card.setLayerInset(i, inset, inset, inset, inset)
-        if (decor) {
-            val idx = layers.size - 1
-            card.setLayerGravity(idx, Gravity.TOP or Gravity.END)
-            card.setLayerWidth(idx, dp(150))
-            card.setLayerHeight(idx, dp(130))
-        }
         return card
     }
 
@@ -714,6 +713,15 @@ class FlashRomActivity : FlasherBase() {
         }
     }
 
+    /** Garis berjalan di tepi kotak, ukurannya sama dengan kotak di bawahnya. Tidak menangkap sentuhan. */
+    private fun romBeam(radiusDp: Int): View = View(this).apply {
+        background = RomBeamDrawable(dp(radiusDp - 1).toFloat(), dp(2).toFloat(), dp(3).toFloat(), dp(2).toFloat())
+        layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
+    }
+    
     /** Kotak log: gradasi gelap, judul "Log" dengan titik oranye, lalu isi log. */
     private fun romLogBox(): LinearLayout {
         val box = makeLog(fill = true)
@@ -738,13 +746,7 @@ class FlashRomActivity : FlasherBase() {
             textSize = 13f
             typeface = Fonts.semibold
         }
-        box.background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(RomColor.SUB, RomColor.SUB_END)
-        ).apply {
-            cornerRadius = dp(20).toFloat()
-            setStroke(dp(1), RomColor.LINE_SOFT)
-        }
+        box.background = romCard(20, ring = true)
         box.setPadding(dp(14), dp(12), dp(14), dp(12))
         return box
     }
@@ -759,8 +761,15 @@ class FlashRomActivity : FlasherBase() {
             insets
         }
         addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val logFrame = FrameLayout(this@FlashRomActivity).apply {
+            addView(romLogBox(), FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            addView(romBeam(20))
+        }
         addView(
-            romLogBox(),
+            logFrame,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ROM_LOG_HEIGHT_DP)).apply {
                 topMargin = dp(8)
                 marginStart = dp(16)
@@ -843,7 +852,6 @@ class FlashRomActivity : FlasherBase() {
             orientation = LinearLayout.VERTICAL
             background = romCard(24, ring = true)
             setPadding(dp(14), dp(14), dp(14), dp(14))
-            layoutParams = lp(top = 10, bottom = 0)
         }
         form.addView(romCaption(tr("sebelum pilih folder, ekstrak dulu file fastboot.tgz",
             "Before choosing a folder, extract fastboot.tgz first")))
@@ -971,7 +979,14 @@ class FlashRomActivity : FlasherBase() {
         }
         checkCard.addView(resultBox)
         form.addView(checkCard)
-        content.addView(form)
+        val formFrame = FrameLayout(this).apply { layoutParams = lp(top = 10, bottom = 0) }
+        form.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        )
+        formFrame.addView(form)
+        formFrame.addView(romBeam(24))
+        content.addView(formFrame)
 
         // Tombol JALANKAN: pil oranye dengan kilau tipis di atas
         runBtn = Button(this).apply {
@@ -1005,6 +1020,91 @@ class FlashRomActivity : FlasherBase() {
 
         setContentView(romPage(ScrollView(this).apply { addView(content) }))
     }
+}
+
+// Warna cahaya yang berjalan di garis tepi, sama dengan beranda
+private val ROM_BEAM_OFF: Int = Color.argb(0, 255, 105, 0)
+private val ROM_BEAM_TAIL: Int = Color.argb(150, 255, 105, 0)
+private val ROM_BEAM_HEAD: Int = Color.argb(255, 255, 236, 214)
+private val ROM_BEAM_HEAD_OFF: Int = Color.argb(0, 255, 236, 214)
+// Satu putaran cahaya: 4 detik, sama dengan beranda
+private const val ROM_BEAM_PERIOD_MS = 4000L
+
+/**
+ * Cahaya yang berjalan mengelilingi garis tepi kartu. Warnanya diputar mengelilingi pusat,
+ * sedangkan bentuk garisnya tetap, jadi cahaya selalu mengikuti sudut membulat kartu.
+ */
+private class RomBeamDrawable(
+    private val radius: Float,
+    private val lineWidth: Float,
+    private val glowWidth: Float,
+    private val glowBlur: Float
+) : Drawable() {
+    private val rect = RectF()
+    private val glowRect = RectF()
+    // Jari-jari sinar luar dibuat supaya tepi luarnya sama dengan tepi luar garis inti
+    private val glowRadius = radius + lineWidth / 2f - glowWidth / 2f
+    private val matrix = Matrix()
+    private var sweep: SweepGradient? = null
+    // Waktu mulai putaran. Sudut dihitung dari waktu nyata, jadi tidak ikut skala animasi di pengaturan HP
+    private val startMs = SystemClock.uptimeMillis()
+
+    // Garis inti yang terang
+    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = lineWidth
+    }
+    // Sinar luar yang lebih tebal, diburamkan, dan sedikit transparan (sama seperti mockup Opsi 1)
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = glowWidth
+        maskFilter = BlurMaskFilter(glowBlur, BlurMaskFilter.Blur.NORMAL)
+        alpha = 140
+    }
+
+    override fun onBoundsChange(bounds: Rect) {
+        super.onBoundsChange(bounds)
+        // Garis digambar di tengah lebarnya, supaya pas di atas garis tepi kartu
+        rect.set(bounds)
+        rect.inset(lineWidth / 2f, lineWidth / 2f)
+        glowRect.set(bounds)
+        glowRect.inset(glowWidth / 2f, glowWidth / 2f)
+        // Dari sudut ke sudut: transparan, lalu cahaya terang di ujung depannya
+        val shader = SweepGradient(
+            bounds.exactCenterX(),
+            bounds.exactCenterY(),
+            intArrayOf(ROM_BEAM_OFF, ROM_BEAM_OFF, ROM_BEAM_TAIL, ROM_BEAM_HEAD, ROM_ROM_BEAM_HEAD_OFF),
+            floatArrayOf(0f, 0.88f, 0.94f, 0.98f, 1f)
+        )
+        sweep = shader
+        corePaint.shader = shader
+        glowPaint.shader = shader
+    }
+
+    override fun draw(canvas: Canvas) {
+        val s = sweep ?: return
+        // Sudut dihitung dari waktu nyata: satu putaran = ROM_BEAM_PERIOD_MS, jadi tidak ikut skala animasi HP
+        val elapsed = (SystemClock.uptimeMillis() - startMs) % ROM_BEAM_PERIOD_MS
+        val angle = elapsed * 360f / ROM_BEAM_PERIOD_MS
+        // Mulai dari atas (jam 12) seperti mockup; SweepGradient mulai dari kanan (jam 3), jadi diputar -90 derajat
+        matrix.setRotate(angle - 90f, bounds.exactCenterX(), bounds.exactCenterY())
+        s.setLocalMatrix(matrix)
+        canvas.drawRoundRect(glowRect, glowRadius, glowRadius, glowPaint)
+        canvas.drawRoundRect(rect, radius, radius, corePaint)
+        // Minta gambar berikutnya, supaya garis terus berputar
+        invalidateSelf()
+    }
+
+    override fun setAlpha(alpha: Int) {
+        corePaint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        corePaint.colorFilter = colorFilter
+        glowPaint.colorFilter = colorFilter
+    }
+
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
 /** Ikon yang digambar dari Path. Koordinat dibuat untuk kotak 24 x 24, lalu diskalakan ke ukuran view. */
@@ -1086,59 +1186,6 @@ private fun folderPath(s: Float): Path = Path().apply {
     lineTo(5f * s, 18f * s)
     quadTo(3f * s, 18f * s, 3f * s, 16f * s)
     close()
-}
-
-/** Pola sirkuit tipis di pojok kanan atas kartu. Koordinat dari kotak 150 x 130, sama dengan mockup. */
-private class RomCircuitDrawable(private val density: Float) : Drawable() {
-
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-
-    override fun draw(canvas: Canvas) {
-        val b = bounds
-        if (b.width() <= 0 || b.height() <= 0) return
-        val sx = b.width() / 150f
-        val sy = b.height() / 130f
-        fun x(v: Float): Float = b.left + v * sx
-        fun y(v: Float): Float = b.top + v * sy
-
-        line.color = Color.argb(140, 255, 105, 0)
-        line.strokeWidth = 1.5f * density
-        canvas.drawPath(Path().apply {
-            moveTo(x(10f), y(110f))
-            lineTo(x(58f), y(110f))
-            lineTo(x(58f), y(76f))
-            lineTo(x(120f), y(76f))
-        }, line)
-
-        line.color = Color.argb(115, 255, 179, 107)
-        line.strokeWidth = 1.2f * density
-        canvas.drawPath(Path().apply {
-            moveTo(x(48f), y(130f))
-            lineTo(x(48f), y(100f))
-            lineTo(x(96f), y(100f))
-            lineTo(x(96f), y(44f))
-            lineTo(x(140f), y(44f))
-        }, line)
-
-        dot.color = Color.argb(160, 255, 105, 0)
-        canvas.drawCircle(x(58f), y(76f), 2.5f * density, dot)
-        dot.color = Color.argb(140, 255, 179, 107)
-        canvas.drawCircle(x(120f), y(76f), 2.5f * density, dot)
-        canvas.drawCircle(x(96f), y(44f), 2.5f * density, dot)
-    }
-
-    override fun setAlpha(alpha: Int) {}
-
-    override fun setColorFilter(colorFilter: ColorFilter?) {}
-
-    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
 /** Saklar Mode uji yang digambar sendiri: jalur pill, bulatan selalu bulat sempurna. */
