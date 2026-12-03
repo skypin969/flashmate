@@ -4,11 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
@@ -22,6 +25,43 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** Tinggi kotak log di halaman ROM, sama dengan LOG_HEIGHT_DP di FlasherBase. */
+private const val ROM_LOG_HEIGHT_DP = 188
+
+/** Warna halaman ROM. Nilainya diambil dari mockup oranye-putih yang sudah disetujui. */
+private object RomColor {
+    val ORANGE: Int = Color.parseColor("#FF6900")
+    val PEACH: Int = Color.parseColor("#FFB36B")
+    val PEACH_LIGHT: Int = Color.parseColor("#FFD9A8")
+    val PEACH_SOFT: Int = Color.parseColor("#40FFB36B")
+    val INK: Int = Color.parseColor("#0A0F1A")
+    val BG_TOP: Int = Color.parseColor("#3F424B")
+    val BG_BOTTOM: Int = Color.parseColor("#1E2128")
+    val CARD: Int = Color.parseColor("#2A2E37")
+    val SUB: Int = Color.parseColor("#373A43")
+    val SUB_END: Int = Color.parseColor("#2E323B")
+    val BORDER: Int = Color.parseColor("#3F4450")
+    val LINE_SOFT: Int = Color.parseColor("#17FFFFFF")
+    val DIVIDER: Int = Color.parseColor("#12FFFFFF")
+    val TEXT: Int = Color.parseColor("#E8EAF0")
+    val SEC: Int = Color.parseColor("#B9BFCC")
+    val MUTED: Int = Color.parseColor("#A0A7B5")
+    val WARN: Int = Color.parseColor("#F5CD7A")
+    val WARN_BG: Int = Color.parseColor("#4A3D1C")
+    val WARN_SOFT: Int = Color.parseColor("#1AF5CD7A")
+    val GLOW_STRONG: Int = Color.parseColor("#6BFF6900")
+    val GLOW_SOFT: Int = Color.parseColor("#29FF6900")
+    val GLOW_CARD: Int = Color.parseColor("#3DFF6900")
+    val GLOW_TILE: Int = Color.parseColor("#47FF6900")
+    val GLOW_WARN_TILE: Int = Color.parseColor("#38F5CD7A")
+    val RING_BORDER: Int = Color.parseColor("#8CFFCDA0")
+    val RING_WARN: Int = Color.parseColor("#8CF5CD7A")
+    val BACK_BORDER: Int = Color.parseColor("#4DFFCDA0")
+    val CIRCLE_BORDER: Int = Color.parseColor("#CCFFCDA0")
+}
 
 /**
  * Halaman Flash fastboot ROM: pilih folder paket ROM yang sudah diekstrak, script flash_all.sh dipilih otomatis,
@@ -71,16 +111,162 @@ class FlashRomActivity : FlasherBase() {
         ujiLabel.visibility = View.VISIBLE
     }
 
+    // ---------- Tampilan halaman ROM: oranye-putih, sama dengan layar awal ----------
+
+    /** Palet khusus halaman ini. Halaman lain tetap memakai palet aslinya. */
+    private val romPalette = Palette(
+        bg = RomColor.BG_TOP,
+        card = RomColor.CARD,
+        sub = RomColor.SUB,
+        text = RomColor.TEXT,
+        sec = RomColor.SEC,
+        muted = RomColor.MUTED,
+        border = RomColor.BORDER,
+        accent = RomColor.PEACH,
+        onAccent = RomColor.INK,
+        soft = RomColor.SUB,
+        ok = RomColor.SUB,
+        okText = RomColor.PEACH,
+        warnBg = RomColor.WARN_BG,
+        warnText = RomColor.WARN,
+        danger = NeonTheme.DANGER,
+        onDanger = NeonTheme.ON_DANGER,
+        tgSoft = RomColor.SUB,
+        tgIcon = RomColor.PEACH,
+        ghSoft = RomColor.SUB,
+        ghIcon = RomColor.PEACH
+    )
+
+    private fun pal(): Palette = romPalette
+
+    /** Latar halaman: gradasi abu ke gelap, dengan cahaya oranye di kanan atas dan kiri bawah. */
+    private fun romBackground(): LayerDrawable {
+        val base = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(RomColor.BG_TOP, RomColor.BG_BOTTOM)
+        )
+        return LayerDrawable(arrayOf<Drawable>(
+            base,
+            radialGlow(RomColor.GLOW_STRONG, 1f, 0f, 300, 0),
+            radialGlow(RomColor.GLOW_SOFT, 0f, 1f, 260, 0)
+        ))
+    }
+
+    /** Cahaya radial dari titik (cx, cy) yang memudar ke transparan. Posisi dalam pecahan dari ukuran kotak. */
+    private fun radialGlow(color: Int, cx: Float, cy: Float, radiusDp: Int, cornerDp: Int): GradientDrawable =
+        GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            colors = intArrayOf(color, color and 0x00FFFFFF)
+            setGradientCenter(cx, cy)
+            gradientRadius = dp(radiusDp).toFloat()
+            cornerRadius = dp(cornerDp).toFloat()
+        }
+
+    /** Kartu oranye-putih: garis pinggir gradasi (jika [ring]), isi gelap, cahaya kiri atas, dan pola sirkuit (jika [decor]). */
+    private fun romCard(radiusDp: Int, ring: Boolean, decor: Boolean = false): LayerDrawable {
+        val inset = if (ring) dp(2) else 0
+        val innerDp = if (ring) radiusDp - 2 else radiusDp
+        val layers = mutableListOf<Drawable>()
+        if (ring) {
+            layers.add(
+                GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(RomColor.ORANGE, RomColor.PEACH_SOFT)
+                ).apply { cornerRadius = dp(radiusDp).toFloat() }
+            )
+        }
+        layers.add(GradientDrawable().apply {
+            setColor(RomColor.CARD)
+            cornerRadius = dp(innerDp).toFloat()
+        })
+        layers.add(radialGlow(RomColor.GLOW_CARD, 0f, 0f, 220, innerDp))
+        if (decor) layers.add(RomCircuitDrawable(resources.displayMetrics.density))
+        val card = LayerDrawable(layers.toTypedArray())
+        for (i in 1 until layers.size) card.setLayerInset(i, inset, inset, inset, inset)
+        if (decor) {
+            val idx = layers.size - 1
+            card.setLayerGravity(idx, Gravity.TOP or Gravity.END)
+            card.setLayerWidth(idx, dp(150))
+            card.setLayerHeight(idx, dp(130))
+        }
+        return card
+    }
+
+    /** Kotak kaca kecil: isi gelap, garis pinggir [border], dan cahaya [glow] di kiri atas. */
+    private fun romTile(radiusDp: Int, border: Int, glow: Int): LayerDrawable {
+        val base = GradientDrawable().apply {
+            setColor(RomColor.CARD)
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(dp(1), border)
+        }
+        val tile = LayerDrawable(arrayOf<Drawable>(base, radialGlow(glow, 0f, 0f, 60, radiusDp - 1)))
+        tile.setLayerInset(1, dp(1), dp(1), dp(1), dp(1))
+        return tile
+    }
+
+    /** Kotak oranye solid untuk ikon di dalam kartu dan popup. */
+    private fun romOrangeTile(radiusDp: Int): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(RomColor.ORANGE, RomColor.PEACH)).apply {
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+
+    /** Baris kaca: gradasi abu tua dengan garis pinggir tipis. */
+    private fun romRowBg(radiusDp: Int, stroke: Int = RomColor.LINE_SOFT): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(RomColor.SUB, RomColor.SUB_END)).apply {
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(dp(1), stroke)
+        }
+
+    /** Lingkaran kaca dengan garis pinggir peach, untuk tanda panah. */
+    private fun glassCircle(): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        gradientType = GradientDrawable.RADIAL_GRADIENT
+        colors = intArrayOf(Color.parseColor("#3DFFE2C2"), Color.parseColor("#0FFFFFFF"))
+        setGradientCenter(0.3f, 0.24f)
+        gradientRadius = dp(18).toFloat()
+        setStroke(dp(1), RomColor.CIRCLE_BORDER)
+    }
+
+    /** Tulisan bergradasi oranye ke [to]. Dipasang setelah teks diisi. */
+    private fun romGradientText(view: TextView, to: Int = RomColor.PEACH) {
+        view.post {
+            val width = view.paint.measureText(view.text.toString())
+            view.paint.shader = LinearGradient(
+                0f, 0f, width, 0f,
+                intArrayOf(RomColor.ORANGE, to), null, Shader.TileMode.CLAMP
+            )
+            view.invalidate()
+        }
+    }
+
+    /** Keterangan kecil di dalam kartu, tebal 600. */
+    private fun romCaption(s: String, color: Int = RomColor.SEC): TextView =
+        textLine(s, 12f, color = color).apply { typeface = Fonts.semibold }
+
+    /** Kotak keterangan dengan latar lembut dan teks berwarna. */
+    private fun romNote(text: String, color: Int, fill: Int, stroke: Int?, topDp: Int): TextView =
+        textLine(text, 12f, color = color).apply {
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                setColor(fill)
+                cornerRadius = dp(14).toFloat()
+                if (stroke != null) setStroke(dp(1), stroke)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(topDp) }
+        }
+
     /**
-     * Popup kecil di bawah tombol pojok kanan atas: saklar Mode uji dan penjelasannya.
+     * Popup kecil di bawah tombol pengaturan: saklar Mode uji dan penjelasannya.
      * Mode uji hanya berubah saat pengguna mengetuk saklar ini. Aplikasi tidak pernah mengubahnya sendiri.
      */
     private fun showUjiPopup() {
-        val p = pal()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = neonFrame(p.card, 14)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = romCard(24, ring = true)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -88,12 +274,28 @@ class FlashRomActivity : FlasherBase() {
             isClickable = true
             isFocusable = true
         }
+        row.addView(
+            FrameLayout(this).apply {
+                background = romOrangeTile(12)
+                addView(
+                    PathIcon(this@FlashRomActivity, RomColor.INK, 2f) { gearPath(it) },
+                    FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
+                )
+            },
+            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) }
+        )
         val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        textCol.addView(textLine(tr("Mode uji", "Test mode"), 15f, medium = true, color = p.text))
-        val state = textLine("", 12f, medium = true, color = p.accent)
+        textCol.addView(textLine(tr("Mode uji", "Test mode"), 15f, medium = true, color = RomColor.TEXT))
+        val state = textLine("", 12f, medium = true).apply {
+            setPadding(dp(10), dp(2), dp(10), dp(2))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        }
         textCol.addView(state)
         row.addView(textCol)
         val toggle = NeonToggle(this).apply {
@@ -104,7 +306,11 @@ class FlashRomActivity : FlasherBase() {
         row.addView(toggle)
         fun showState(on: Boolean) {
             state.text = if (on) tr("aktif", "on") else tr("nonaktif", "off")
-            state.setTextColor(if (on) p.accent else p.warnText)
+            state.setTextColor(if (on) RomColor.PEACH else RomColor.WARN)
+            state.background = GradientDrawable().apply {
+                setColor(if (on) Color.parseColor("#24FF6900") else RomColor.WARN_SOFT)
+                cornerRadius = dp(999).toFloat()
+            }
         }
         showState(toggle.isChecked)
         row.setOnClickListener {
@@ -119,20 +325,18 @@ class FlashRomActivity : FlasherBase() {
             refreshUjiLabel()
         }
         content.addView(row)
-        content.addView(textLine(
+        content.addView(romNote(
             tr("aktif: JALANKAN hanya memeriksa dan menulis langkah di log. tidak ada data yang dikirim ke hp target.",
                 "on: RUN only checks and writes the steps to the log. no data is sent to the target phone."),
-            12f,
-            color = p.muted
-        ).apply { setPadding(0, dp(10), 0, 0) })
-        content.addView(textLine(
+            RomColor.SEC, Color.parseColor("#0AFFFFFF"), RomColor.DIVIDER, 12
+        ))
+        content.addView(romNote(
             tr("nonaktif: flash sungguhan. semua data di hp target dihapus.",
                 "off: real flash. all data on the target phone is erased."),
-            12f,
-            color = p.warnText
-        ).apply { setPadding(0, dp(6), 0, 0) })
+            RomColor.WARN, RomColor.WARN_SOFT, null, 8
+        ))
 
-        val popup = PopupWindow(content, dp(270), LinearLayout.LayoutParams.WRAP_CONTENT, true)
+        val popup = PopupWindow(content, dp(290), LinearLayout.LayoutParams.WRAP_CONTENT, true)
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         popup.isOutsideTouchable = true
         popup.elevation = dp(8).toFloat()
@@ -140,47 +344,94 @@ class FlashRomActivity : FlasherBase() {
     }
 
     /**
-     * Popup urutan aman: muncul saat tombol peringatan di bawah tombol pengaturan ditekan.
+     * Popup urutan aman: muncul saat tombol peringatan ditekan.
      * Isinya tidak tampil di layar utama, supaya halaman tetap lega.
      */
     private fun showWarnPopup(anchor: View) {
-        val p = pal()
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(p.warnBg, 12, null)
-            setPadding(dp(12), dp(11), dp(12), dp(12))
+            background = romCard(24, ring = true)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
         }
-        body.addView(textLine(tr("urutan yang aman:", "safe order:"), 13f, medium = true, color = p.warnText))
-        body.addView(textLine(
-            tr("1. tunggu pemeriksaan file selesai, otomatis setelah pilih folder\n" +
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(
+            FrameLayout(this).apply {
+                background = romOrangeTile(12)
+                addView(
+                    PathIcon(this@FlashRomActivity, RomColor.INK, 2f) { warnPath(it) },
+                    FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
+                )
+            },
+            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) }
+        )
+        head.addView(textLine(tr("urutan yang aman:", "safe order:"), 15f, medium = true, color = RomColor.PEACH))
+        body.addView(head)
+
+        // Setiap langkah dipisah garis tipis, teksnya sama dengan sebelumnya
+        val steps = tr(
+            "1. tunggu pemeriksaan file selesai, otomatis setelah pilih folder\n" +
                 "2. aktifkan MODE UJI lewat ikon pengaturan di kanan atas, lalu JALANKAN. Mode uji hanya membaca HP target dan menyusun rencana, tidak mengirim data\n" +
                 "3. baca CATATAN dan daftar langkah di log. Kalau ada yang diblokir, perbaiki dulu\n" +
                 "4. matikan MODE UJI, lalu JALANKAN lagi untuk flash sungguhan",
-                "1. wait for the file check to finish, it runs automatically after you choose the folder\n" +
-                    "2. turn on TEST MODE with the settings icon at the top right, then RUN. Test mode only reads the target phone and builds a plan, it sends no data\n" +
-                    "3. read CATATAN and the step list in the log. If something is blocked, fix it first\n" +
-                    "4. turn TEST MODE off, then RUN again for the real flash"),
-            12f,
-            color = p.warnText
-        ).apply { setPadding(0, dp(5), 0, 0) })
-        body.addView(textLine(
+            "1. wait for the file check to finish, it runs automatically after you choose the folder\n" +
+                "2. turn on TEST MODE with the settings icon at the top right, then RUN. Test mode only reads the target phone and builds a plan, it sends no data\n" +
+                "3. read CATATAN and the step list in the log. If something is blocked, fix it first\n" +
+                "4. turn TEST MODE off, then RUN again for the real flash"
+        )
+        for (step in steps.split("\n")) {
+            body.addView(
+                View(this).apply { setBackgroundColor(RomColor.DIVIDER) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(7) }
+            )
+            body.addView(textLine(step, 12f, color = RomColor.TEXT).apply { setPadding(0, dp(7), 0, dp(7)) })
+        }
+        body.addView(romNote(
             tr("jika CATATAN menulis daftar CRC tidak dikirim, flash tetap jalan dengan batas kiriman HP. Isi file sudah diperiksa sebelum flash, tetapi tidak diperiksa lagi saat dikirim.",
                 "if CATATAN says the CRC list is not sent, the flash still runs with the phone's send limit. The files were checked before the flash, but not checked again while they are sent."),
-            12f,
-            color = p.warnText
-        ).apply { setPadding(0, dp(9), 0, 0) })
-        body.addView(textLine(
+            RomColor.WARN, RomColor.WARN_SOFT, null, 10
+        ))
+        body.addView(romNote(
             tr("flash bisa menghapus data, jadi backup dulu. Selama flash, layar HP yang menjalankan aplikasi ini tidak boleh mati atau terkunci dan juga jangan menekan tombol apapun.",
                 "flashing can erase data, so back up first. During the flash, the screen of the phone running this app must not turn off or lock, and do not press any button."),
-            12f,
-            color = p.warnText
-        ).apply { setPadding(0, dp(9), 0, 0) })
+            RomColor.WARN, RomColor.WARN_SOFT, null, 8
+        ))
 
-        val popup = PopupWindow(body, dp(300), LinearLayout.LayoutParams.WRAP_CONTENT, true)
+        val popup = PopupWindow(body, dp(310), LinearLayout.LayoutParams.WRAP_CONTENT, true)
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         popup.isOutsideTouchable = true
         popup.elevation = dp(8).toFloat()
         popup.showAsDropDown(anchor, 0, dp(6), Gravity.END)
+    }
+
+    /** Baris hasil cocok: kotak oranye berisi tanda centang, judul, dan keterangan. */
+    private fun okRow(head: String, sub: String?): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = romRowBg(16)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        row.addView(
+            FrameLayout(this).apply {
+                background = romOrangeTile(10)
+                addView(
+                    PathIcon(this@FlashRomActivity, RomColor.INK, 2.2f) { checkPath(it) },
+                    FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
+                )
+            },
+            LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(10) }
+        )
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        col.addView(textLine(head, 14f, medium = true, color = RomColor.PEACH))
+        if (sub != null) col.addView(textLine(sub, 12f, color = RomColor.MUTED))
+        row.addView(col)
+        return row
     }
 
     override fun onDestroy() {
@@ -353,7 +604,7 @@ class FlashRomActivity : FlasherBase() {
             } else {
                 null
             }
-            resultBox.addView(resultRow(p.okText, head, sub, emptyList()))
+            resultBox.addView(okRow(head, sub))
         }
         if (unknown.isNotEmpty()) {
             if (!r.hasLists) {
@@ -430,66 +681,116 @@ class FlashRomActivity : FlasherBase() {
         }
     }
 
-    /** Garis pinggir gradasi neon dengan isi gelap di dalamnya. */
-    private fun neonFrame(fill: Int, radiusDp: Int): LayerDrawable {
-        val outer = GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(NeonTheme.VIOLET, NeonTheme.MAGENTA, NeonTheme.CYAN)
-        ).apply { cornerRadius = dp(radiusDp).toFloat() }
-        val inner = GradientDrawable().apply {
-            setColor(fill)
-            cornerRadius = dp(radiusDp - 2).toFloat()
+    /** Tombol Kembali: kapsul gelap berisi lingkaran kaca dengan tanda <, lalu tulisan Kembali. */
+    private fun romBackButton(onClick: () -> Unit): LinearLayout {
+        val circle = FrameLayout(this).apply {
+            background = glassCircle()
+            addView(
+                PathIcon(this@FlashRomActivity, Color.WHITE, 2.4f) { chevronPath(it, left = true) },
+                FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER)
+            )
         }
-        return LayerDrawable(arrayOf(outer, inner)).apply {
-            setLayerInset(1, dp(2), dp(2), dp(2), dp(2))
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = romRowBg(12, RomColor.BACK_BORDER)
+            setPadding(dp(6), 0, dp(14), 0)
+            addView(circle, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) })
+            addView(textLine(tr("Kembali", "Back"), 14f, medium = true, color = RomColor.TEXT))
+        }
+        pill.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34))
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            addView(pill)
+            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
         }
     }
 
-    /** Tombol sekunder: isi gelap, garis pinggir dan tulisan bergradasi neon. */
-    private fun neonOutline(label: String, action: () -> Unit): TextView {
-        val p = pal()
-        return textLine(label, 15f, medium = true, color = p.text).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = neonFrame(p.card, 10)
-            typeface = Fonts.medium
-            setOnClickListener { action() }
-            applyNeonText(this)
+    /** Kotak log: gradasi gelap, judul "Log" dengan titik oranye, lalu isi log. */
+    private fun romLogBox(): LinearLayout {
+        val box = makeLog(fill = true)
+        val title = box.getChildAt(0)
+        box.removeViewAt(0)
+        val dot = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(RomColor.ORANGE, RomColor.PEACH)
+            ).apply { shape = GradientDrawable.OVAL }
         }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6))
+            addView(dot, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) })
+            addView(title)
+        }
+        box.addView(head, 0)
+        (title as? TextView)?.apply {
+            setTextColor(RomColor.PEACH)
+            textSize = 13f
+            typeface = Fonts.semibold
+        }
+        box.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(RomColor.SUB, RomColor.SUB_END)
+        ).apply {
+            cornerRadius = dp(20).toFloat()
+            setStroke(dp(1), RomColor.LINE_SOFT)
+        }
+        box.setPadding(dp(14), dp(12), dp(14), dp(12))
+        return box
+    }
+
+    /** Halaman ROM: isi di atas, log di bawah. Latar memakai cahaya oranye. */
+    private fun romPage(top: View): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = romBackground()
+        addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(
+            romLogBox(),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ROM_LOG_HEIGHT_DP)).apply {
+                topMargin = dp(8)
+                marginStart = dp(16)
+                marginEnd = dp(16)
+                bottomMargin = dp(16)
+            }
+        )
     }
 
     private fun buildUi() {
-        val p = pal()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(8))
         }
 
-        // Baris atas: Kembali di kiri, tanda MODE UJI dan tombol mode uji (ikon sliders) di kanan.
-        // Jarak atas dibuat kecil supaya isi halaman naik dan log bisa lebih tinggi.
-        val back = backButton { finish() }
-        back.minimumHeight = dp(32)
-        back.setPadding(dp(4), 0, dp(12), 0)
-        back.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        val gear = FrameLayout(this).apply {
-            background = rounded(p.card, 10, p.border)
+        // Baris atas: Kembali di kiri, tanda MODE UJI dan tombol pengaturan di kanan.
+        val back = romBackButton { finish() }
+        gearBtn = FrameLayout(this).apply {
+            background = romTile(12, RomColor.RING_BORDER, RomColor.GLOW_TILE)
             isClickable = true
             isFocusable = true
             setOnClickListener { showUjiPopup() }
-            addView(SlidersIcon(this@FlashRomActivity), FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+            addView(
+                PathIcon(this@FlashRomActivity, RomColor.PEACH, 2f) { gearPath(it) },
+                FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
+            )
         }
-        gearBtn = gear
-        // Tanda MODE UJI, warnanya sama dengan tulisan Kembali. Hanya tampil saat mode uji aktif.
-        ujiLabel = textLine(tr("MODE UJI", "TEST MODE"), 15f, medium = true).apply {
-            applyNeonText(this)
-            setPadding(0, 0, dp(10), 0)
+        // Tanda MODE UJI bergradasi oranye. Hanya tampil saat mode uji aktif.
+        ujiLabel = textLine(tr("MODE UJI", "TEST MODE"), 13f, medium = true).apply {
+            letterSpacing = 0.15f
+            setPadding(0, 0, dp(12), 0)
+            romGradientText(this, RomColor.PEACH_LIGHT)
         }
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(back)
             addView(ujiLabel)
-            addView(gear, LinearLayout.LayoutParams(dp(36), dp(36)))
+            addView(gearBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
         }
         content.addView(topRow)
 
@@ -499,20 +800,24 @@ class FlashRomActivity : FlasherBase() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleBlock.addView(textLine(tr("FLASH FASTBOOT ROM", "FLASH FASTBOOT ROM"), 22f, medium = true).apply {
-            applyNeonText(this)
+            romGradientText(this)
         })
         titleBlock.addView(
-            caption(
+            romCaption(
                 if (tgt != null) "${marketName(tgt.product)} · ${tgt.product}"
-                else tr("Target belum dicek", "Target not checked yet")
-            )
+                else tr("Target belum dicek", "Target not checked yet"),
+                RomColor.MUTED
+            ).apply { setPadding(0, dp(8), 0, dp(2)) }
         )
-        // Tombol peringatan di bawah tombol pengaturan, sejajar dengan judul. Ketuk untuk membuka popup urutan aman.
+        // Tombol peringatan di kanan judul. Ketuk untuk membuka popup urutan aman.
         val warnBtn = FrameLayout(this).apply {
-            background = rounded(p.warnBg, 10, null)
+            background = romTile(12, RomColor.RING_WARN, RomColor.GLOW_WARN_TILE)
             isClickable = true
             isFocusable = true
-            addView(WarnIcon(this@FlashRomActivity), FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+            addView(
+                PathIcon(this@FlashRomActivity, RomColor.WARN, 2f) { warnPath(it) },
+                FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
+            )
         }
         warnBtn.setOnClickListener { showWarnPopup(warnBtn) }
         val titleRow = LinearLayout(this).apply {
@@ -524,62 +829,112 @@ class FlashRomActivity : FlasherBase() {
         titleRow.addView(warnBtn, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(8) })
         content.addView(titleRow)
 
-        val form = box()
-        val step1 = subCard()
-        step1.addView(caption(tr("sebelum pilih folder, ekstrak dulu file fastboot.tgz",
+        // Kartu utama: langkah pilih folder, lalu pemeriksaan file di bawahnya
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = romCard(24, ring = true, decor = true)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            layoutParams = lp(top = 10, bottom = 0)
+        }
+        form.addView(romCaption(tr("sebelum pilih folder, ekstrak dulu file fastboot.tgz",
             "Before choosing a folder, extract fastboot.tgz first")))
-        val bFolder = neonOutline(tr("PILIH FOLDER", "CHOOSE FOLDER")) { pickRomFolder() }
-        bFolder.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(8) }
-        step1.addView(bFolder)
-        romInfo = textLine(tr("belum ada paket rom dipilih", "No ROM package chosen yet"), 12f, color = p.muted, mono = true)
-        romInfo.setPadding(0, dp(8), 0, 0)
-        step1.addView(romInfo)
 
-        // Setelah paket dipilih: flash_all.sh tampil sebagai pil, dengan keterangan dipilih otomatis
+        // Baris PILIH FOLDER: ubin oranye dengan ikon folder, keterangan paket, dan panah lingkaran kaca
+        val folderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = romRowBg(20)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { pickRomFolder() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        folderRow.addView(
+            FrameLayout(this).apply {
+                background = romOrangeTile(14)
+                addView(
+                    PathIcon(this@FlashRomActivity, RomColor.INK, 2f) { folderPath(it) },
+                    FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+                )
+            },
+            LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) }
+        )
+        val folderText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        folderText.addView(textLine(tr("PILIH FOLDER", "CHOOSE FOLDER"), 15f, medium = true, color = RomColor.TEXT))
+        romInfo = textLine(tr("belum ada paket rom dipilih", "No ROM package chosen yet"), 12f, color = RomColor.MUTED, mono = true)
+        romInfo.setPadding(0, dp(2), 0, 0)
+        folderText.addView(romInfo)
+        folderRow.addView(folderText)
+        folderRow.addView(
+            FrameLayout(this).apply {
+                background = glassCircle()
+                addView(
+                    PathIcon(this@FlashRomActivity, RomColor.PEACH, 2.4f) { chevronPath(it, left = false) },
+                    FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
+                )
+            },
+            LinearLayout.LayoutParams(dp(30), dp(30))
+        )
+        form.addView(folderRow)
+
+        // Setelah paket dipilih: flash_all.sh tampil sebagai pil oranye, dengan keterangan dipilih otomatis
         scriptRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, 0)
+            setPadding(0, dp(10), 0, 0)
             visibility = View.GONE
         }
-        scriptRow.addView(textLine("flash_all.sh", 13f, medium = true, color = p.text).apply {
-            setPadding(dp(12), dp(4), dp(12), dp(4))
-            background = neonFrame(p.card, 14)
-            applyNeonText(this)
+        scriptRow.addView(textLine("flash_all.sh", 13f, medium = true, color = RomColor.INK).apply {
+            setPadding(dp(14), dp(4), dp(14), dp(4))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(RomColor.ORANGE, RomColor.PEACH)
+            ).apply { cornerRadius = dp(999).toFloat() }
         })
-        scriptRow.addView(textLine(tr("dipilih otomatis", "chosen automatically"), 12f, color = p.muted).apply {
-            setPadding(dp(8), 0, 0, 0)
+        scriptRow.addView(textLine(tr("dipilih otomatis", "chosen automatically"), 12f, color = RomColor.SEC).apply {
+            setPadding(dp(10), 0, 0, 0)
         })
-        step1.addView(scriptRow)
+        form.addView(scriptRow)
 
         // Jika flash_all.sh tidak ada di paket
         missingText = textLine(
             tr("Tidak ada script flash (flash_all.sh) di paket ini.",
                 "No flash script (flash_all.sh) in this package."),
             12f,
-            color = p.warnText
+            color = RomColor.WARN
         ).apply {
-            setPadding(0, dp(8), 0, 0)
+            setPadding(0, dp(10), 0, 0)
             visibility = View.GONE
         }
-        step1.addView(missingText)
-        form.addView(step1)
+        form.addView(missingText)
 
         // Kartu pemeriksaan file: tampil setelah folder dipilih
-        checkCard = subCard()
-        checkCard.visibility = View.GONE
-        checkCard.addView(caption(tr("pemeriksaan file", "file check")))
+        checkCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = romRowBg(20)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+            visibility = View.GONE
+        }
+        checkCard.addView(romCaption(tr("pemeriksaan file", "file check")))
 
         progressBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        progressHead = textLine("", 14f, medium = true, color = p.text)
+        progressHead = textLine("", 14f, medium = true, color = RomColor.TEXT)
         progressBox.addView(progressHead)
         progressFill = View(this).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(NeonTheme.VIOLET, NeonTheme.MAGENTA, NeonTheme.CYAN)
+                intArrayOf(RomColor.ORANGE, RomColor.PEACH)
             ).apply { cornerRadius = dp(3).toFloat() }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0f)
         }
@@ -588,7 +943,7 @@ class FlashRomActivity : FlasherBase() {
         }
         progressBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = rounded(p.border, 3, null)
+            background = rounded(RomColor.BORDER, 3, null)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply {
                 topMargin = dp(8)
             }
@@ -596,7 +951,7 @@ class FlashRomActivity : FlasherBase() {
             addView(progressRest)
         }
         progressBox.addView(progressBar)
-        progressDetail = textLine("", 12f, color = p.muted, mono = true)
+        progressDetail = textLine("", 12f, color = RomColor.MUTED, mono = true)
         progressDetail.setPadding(0, dp(6), 0, 0)
         progressBox.addView(progressDetail)
         checkCard.addView(progressBox)
@@ -607,75 +962,174 @@ class FlashRomActivity : FlasherBase() {
         }
         checkCard.addView(resultBox)
         form.addView(checkCard)
-        // Isi di bawah judul turun 10 dp supaya tidak terlalu rapat dengan keterangan target
-        form.layoutParams = lp(top = 10, bottom = 0)
         content.addView(form)
 
-        runBtn = btn(tr("JALANKAN", "RUN"), BtnStyle.PRIMARY) { onRunRom() }
-        setRunEnabled(false)
-        content.addView(runBtn)
-
-        setContentView(logPage(ScrollView(this).apply { addView(content) }))
-    }
-}
-
-/** Ikon tiga garis dengan bulatan (sliders), digambar sendiri. Dipakai sebagai tombol Pengaturan. */
-class SlidersIcon(context: Context) : View(context) {
-
-    private val density = context.resources.displayMetrics.density
-    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = NeonTheme.CYAN
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeWidth = 2f * density
-    }
-    private val knobPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        // Koordinat dibuat untuk kotak 24 x 24, lalu diskalakan ke ukuran view
-        val s = width / 24f
-        knobPaint.color = pal().card
-        val rows = listOf(Pair(6f, 9f), Pair(12f, 15f), Pair(18f, 8f))
-        for ((y, kx) in rows) {
-            canvas.drawLine(4f * s, y * s, 20f * s, y * s, linePaint)
-            canvas.drawCircle(kx * s, y * s, 2.5f * s, knobPaint)
-            canvas.drawCircle(kx * s, y * s, 2.5f * s, linePaint)
+        // Tombol JALANKAN: pil oranye dengan kilau tipis di atas
+        runBtn = Button(this).apply {
+            text = tr("JALANKAN", "RUN")
+            setAllCaps(false)
+            textSize = 16f
+            typeface = Fonts.bold
+            letterSpacing = 0.1f
+            setTextColor(RomColor.INK)
+            background = LayerDrawable(arrayOf<Drawable>(
+                GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(RomColor.ORANGE, RomColor.PEACH)
+                ).apply { cornerRadius = dp(26).toFloat() },
+                GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(Color.parseColor("#47FFFFFF"), Color.parseColor("#00FFFFFF"))
+                ).apply { cornerRadius = dp(26).toFloat() }
+            ))
+            stateListAnimator = null
+            minimumHeight = dp(52)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setOnClickListener { onRunRom() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
         }
+        content.addView(runBtn)
+        setRunEnabled(false)
+
+        setContentView(romPage(ScrollView(this).apply { addView(content) }))
     }
 }
 
-/** Ikon segitiga peringatan yang digambar sendiri. Dipakai sebagai tombol peringatan. */
-class WarnIcon(context: Context) : View(context) {
+/** Ikon yang digambar dari Path. Koordinat dibuat untuk kotak 24 x 24, lalu diskalakan ke ukuran view. */
+class PathIcon(
+    context: Context,
+    private val iconColor: Int,
+    private val strokeUnits: Float,
+    private val build: (Float) -> Path
+) : View(context) {
 
-    private val density = context.resources.displayMetrics.density
-    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        strokeWidth = 2f * density
-    }
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
     }
 
     override fun onDraw(canvas: Canvas) {
-        // Koordinat dibuat untuk kotak 24 x 24, lalu diskalakan ke ukuran view
         val s = width / 24f
-        val color = pal().warnText
-        linePaint.color = color
-        dotPaint.color = color
-        val triangle = Path().apply {
-            moveTo(12f * s, 3f * s)
-            lineTo(22f * s, 20f * s)
-            lineTo(2f * s, 20f * s)
-            close()
-        }
-        canvas.drawPath(triangle, linePaint)
-        canvas.drawLine(12f * s, 9f * s, 12f * s, 13.5f * s, linePaint)
-        canvas.drawCircle(12f * s, 16.8f * s, 1.3f * s, dotPaint)
+        paint.color = iconColor
+        paint.strokeWidth = strokeUnits * s
+        canvas.drawPath(build(s), paint)
     }
+}
+
+/** Roda gigi: lingkaran tengah, badan, dan 8 gerigi. */
+private fun gearPath(s: Float): Path = Path().apply {
+    addCircle(12f * s, 12f * s, 3f * s, Path.Direction.CW)
+    addCircle(12f * s, 12f * s, 7.5f * s, Path.Direction.CW)
+    for (i in 0 until 8) {
+        val angle = Math.toRadians(i * 45.0)
+        val c = cos(angle).toFloat()
+        val n = sin(angle).toFloat()
+        moveTo(12f * s + 7.5f * s * c, 12f * s + 7.5f * s * n)
+        lineTo(12f * s + 10.5f * s * c, 12f * s + 10.5f * s * n)
+    }
+}
+
+/** Segitiga peringatan dengan garis dan titik di dalamnya. */
+private fun warnPath(s: Float): Path = Path().apply {
+    moveTo(12f * s, 3f * s)
+    lineTo(22f * s, 20f * s)
+    lineTo(2f * s, 20f * s)
+    close()
+    moveTo(12f * s, 9f * s)
+    lineTo(12f * s, 13.5f * s)
+    addCircle(12f * s, 16.8f * s, 1.3f * s, Path.Direction.CW)
+}
+
+/** Tanda panah: kiri untuk Kembali, kanan untuk PILIH FOLDER. */
+private fun chevronPath(s: Float, left: Boolean): Path = Path().apply {
+    if (left) {
+        moveTo(14f * s, 7.5f * s)
+        lineTo(10f * s, 12f * s)
+        lineTo(14f * s, 16.5f * s)
+    } else {
+        moveTo(9f * s, 6f * s)
+        lineTo(15f * s, 12f * s)
+        lineTo(9f * s, 18f * s)
+    }
+}
+
+/** Tanda centang untuk hasil yang cocok. */
+private fun checkPath(s: Float): Path = Path().apply {
+    moveTo(5f * s, 12.5f * s)
+    lineTo(9.5f * s, 17f * s)
+    lineTo(19f * s, 7.5f * s)
+}
+
+/** Ikon folder dengan tab di kiri atas. */
+private fun folderPath(s: Float): Path = Path().apply {
+    moveTo(3f * s, 7f * s)
+    quadTo(3f * s, 5f * s, 5f * s, 5f * s)
+    lineTo(9f * s, 5f * s)
+    lineTo(11f * s, 7f * s)
+    lineTo(19f * s, 7f * s)
+    quadTo(21f * s, 7f * s, 21f * s, 9f * s)
+    lineTo(21f * s, 16f * s)
+    quadTo(21f * s, 18f * s, 19f * s, 18f * s)
+    lineTo(5f * s, 18f * s)
+    quadTo(3f * s, 18f * s, 3f * s, 16f * s)
+    close()
+}
+
+/** Pola sirkuit tipis di pojok kanan atas kartu. Koordinat dari kotak 150 x 130, sama dengan mockup. */
+private class RomCircuitDrawable(private val density: Float) : Drawable() {
+
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        if (b.width() <= 0 || b.height() <= 0) return
+        val sx = b.width() / 150f
+        val sy = b.height() / 130f
+        fun x(v: Float): Float = b.left + v * sx
+        fun y(v: Float): Float = b.top + v * sy
+
+        line.color = Color.argb(140, 255, 105, 0)
+        line.strokeWidth = 1.5f * density
+        canvas.drawPath(Path().apply {
+            moveTo(x(10f), y(110f))
+            lineTo(x(58f), y(110f))
+            lineTo(x(58f), y(76f))
+            lineTo(x(120f), y(76f))
+        }, line)
+
+        line.color = Color.argb(115, 255, 179, 107)
+        line.strokeWidth = 1.2f * density
+        canvas.drawPath(Path().apply {
+            moveTo(x(48f), y(130f))
+            lineTo(x(48f), y(100f))
+            lineTo(x(96f), y(100f))
+            lineTo(x(96f), y(44f))
+            lineTo(x(140f), y(44f))
+        }, line)
+
+        dot.color = Color.argb(160, 255, 105, 0)
+        canvas.drawCircle(x(58f), y(76f), 2.5f * density, dot)
+        dot.color = Color.argb(140, 255, 179, 107)
+        canvas.drawCircle(x(120f), y(76f), 2.5f * density, dot)
+        canvas.drawCircle(x(96f), y(44f), 2.5f * density, dot)
+    }
+
+    override fun setAlpha(alpha: Int) {}
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
+
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
 /** Saklar Mode uji yang digambar sendiri: jalur pill, bulatan selalu bulat sempurna. */
@@ -711,7 +1165,7 @@ class NeonToggle(context: Context) : View(context) {
         val cy = h / 2f
         val pad = 3f * density
         val knobR = r - pad
-        val gradient = intArrayOf(NeonTheme.VIOLET, NeonTheme.MAGENTA, NeonTheme.CYAN)
+        val gradient = intArrayOf(RomColor.ORANGE, RomColor.PEACH)
 
         paint.shader = LinearGradient(0f, 0f, w, 0f, gradient, null, Shader.TileMode.CLAMP)
         canvas.drawRoundRect(0f, 0f, w, h, r, r, paint)
