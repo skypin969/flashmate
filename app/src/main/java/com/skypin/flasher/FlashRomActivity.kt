@@ -1135,7 +1135,7 @@ private class RomBeamDrawable(
         val shader = SweepGradient(
             bounds.exactCenterX(),
             bounds.exactCenterY(),
-            intArrayOf(ROM_BEAM_OFF, ROM_BEAM_OFF, ROM_BEAM_TAIL, ROM_BEAM_HEAD, ROM_ROM_BEAM_HEAD_OFF),
+            intArrayOf(ROM_BEAM_OFF, ROM_BEAM_OFF, ROM_BEAM_TAIL, ROM_BEAM_HEAD, ROM_BEAM_HEAD_OFF),
             floatArrayOf(0f, 0.88f, 0.94f, 0.98f, 1f)
         )
         sweep = shader
