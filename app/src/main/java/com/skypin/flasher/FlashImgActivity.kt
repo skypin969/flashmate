@@ -31,6 +31,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.io.IOException
 
+/** Tinggi kotak log, sama dengan FLASH FASTBOOT ROM. */
+private const val IMG_LOG_HEIGHT_DP = 188
+
 /**
  * Halaman FLASH FILE IMG: pilih file, tulis ke partisi, lalu tampil hasil dengan tombol flash file lain dan reboot.
  * Nama tanpa akhiran (contoh: boot) ditulis ke slot aktif jika partisinya punya slot.
@@ -52,6 +55,10 @@ class FlashImgActivity : FlasherBase() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Bar status dibuat transparan dan halaman digambar sampai ke atas layar, sama seperti FLASH FASTBOOT ROM
+        window.statusBarColor = Color.TRANSPARENT
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         buildUi()
     }
 
@@ -558,10 +565,21 @@ class FlashImgActivity : FlasherBase() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
-        flashRow.addView(textLine(tr("FLASH FILE", "FLASH FILE"), 16f, color = ImgColor.INK).apply {
+        // Ikon dokumen dengan petir: tingginya sama dengan huruf kapital, dan tengahnya sejajar tengah huruf
+        val flashText = textLine(tr("FLASH FILE", "FLASH FILE"), 16f, color = ImgColor.INK).apply {
             typeface = Fonts.bold
             letterSpacing = 0.1f
-        })
+        }
+        val flashIcon = View(this).apply { background = DocBoltDrawable(ImgColor.INK) }
+        flashText.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            // Tengah huruf kapital dihitung dari garis dasar teks, lalu ikon digeser ke titik itu
+            val caps = Rect()
+            flashText.paint.getTextBounds("H", 0, 1, caps)
+            val capsCenter = flashText.baseline + (caps.top + caps.bottom) / 2f
+            flashIcon.translationY = capsCenter - flashText.height / 2f
+        }
+        flashRow.addView(flashIcon, LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(7) })
+        flashRow.addView(flashText)
         cta.addView(flashRow)
         flashFrame.addView(cta, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(52)))
         // Kilau berjalan setelah lebar tombol diketahui, sama seperti di beranda
@@ -584,7 +602,7 @@ class FlashImgActivity : FlasherBase() {
         resultPanel.addView(btn(tr("REBOOT PERANGKAT", "REBOOT DEVICE"), BtnStyle.PRIMARY) { onReboot() })
         content.addView(resultPanel)
 
-        // Halaman: isi di atas, lalu log yang mengisi sisa layar sampai bawah
+        // Halaman: isi di atas, lalu kotak log dengan tinggi tetap seperti FLASH FASTBOOT ROM
         val scroll = ScrollView(this).apply { addView(content) }
         val logFrame = FrameLayout(this).apply {
             addView(
@@ -604,12 +622,12 @@ class FlashImgActivity : FlasherBase() {
         }
         root.addView(
             scroll,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         )
         root.addView(
             logFrame,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                topMargin = dp(14)
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(IMG_LOG_HEIGHT_DP)).apply {
+                topMargin = dp(8)
                 marginStart = dp(16)
                 marginEnd = dp(16)
                 bottomMargin = dp(16)
@@ -806,6 +824,71 @@ private class FlashBeamDrawable(
     override fun setColorFilter(colorFilter: ColorFilter?) {
         corePaint.colorFilter = colorFilter
         glowPaint.colorFilter = colorFilter
+    }
+
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+/**
+ * Ikon FLASH FILE: dokumen dengan sudut terlipat dan petir penuh di dalamnya.
+ * Digambar dalam kotak 24 satuan lalu diskalakan ke ukuran tampilan. Garis tepi selebar 2,4 satuan.
+ */
+private class DocBoltDrawable(private val inkColor: Int) : Drawable() {
+
+    private val outline = Path().apply {
+        moveTo(6.85f, 4.575f)
+        lineTo(13.45f, 4.575f)
+        lineTo(17.15f, 8.275f)
+        lineTo(17.15f, 19.425f)
+        lineTo(6.85f, 19.425f)
+        close()
+        moveTo(13.45f, 4.575f)
+        lineTo(13.45f, 8.275f)
+        lineTo(17.15f, 8.275f)
+    }
+
+    private val bolt = Path().apply {
+        moveTo(10.95f, 7.55f)
+        lineTo(14.84f, 12.65f)
+        lineTo(12.32f, 12.65f)
+        lineTo(13.13f, 16.46f)
+        lineTo(9.17f, 11.19f)
+        lineTo(11.68f, 11.19f)
+        close()
+    }
+
+    private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.4f
+        strokeJoin = Paint.Join.ROUND
+        color = inkColor
+    }
+
+    private val boltPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = inkColor
+    }
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        if (b.width() <= 0 || b.height() <= 0) return
+        val s = b.width() / 24f
+        canvas.save()
+        canvas.translate(b.left.toFloat(), b.top.toFloat())
+        canvas.scale(s, s)
+        canvas.drawPath(outline, edgePaint)
+        canvas.drawPath(bolt, boltPaint)
+        canvas.restore()
+    }
+
+    override fun setAlpha(alpha: Int) {
+        edgePaint.alpha = alpha
+        boltPaint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        edgePaint.colorFilter = colorFilter
+        boltPaint.colorFilter = colorFilter
     }
 
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
