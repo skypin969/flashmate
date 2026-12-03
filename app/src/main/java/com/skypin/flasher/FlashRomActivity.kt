@@ -28,7 +28,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupWindow
@@ -92,7 +91,7 @@ class FlashRomActivity : FlasherBase() {
     private lateinit var romInfo: TextView
     private lateinit var missingText: TextView
     private lateinit var scriptRow: LinearLayout
-    private lateinit var runBtn: Button
+    private lateinit var runBtn: LinearLayout
     private lateinit var runFrame: FrameLayout
     private lateinit var checkCard: LinearLayout
     private lateinit var progressBox: LinearLayout
@@ -1031,29 +1030,35 @@ class FlashRomActivity : FlasherBase() {
             translationX = -dp(120).toFloat()
         }
         cta.addView(sheen)
-        runBtn = Button(this).apply {
-            text = tr("JALANKAN", "RUN")
-            setAllCaps(false)
-            textSize = 16f
-            typeface = Fonts.bold
-            letterSpacing = 0.1f
-            setTextColor(RomColor.INK)
-            // Ikon chip di kiri tulisan, berjarak 10 dp. Ikonnya diturunkan 0,036 kali ukuran huruf
-            // supaya pusatnya sama dengan tinggi huruf kapital
-            setCompoundDrawablesRelativeWithIntrinsicBounds(
-                RomChipDrawable(RomColor.INK, dp(16), textSize * 0.036f), null, null, null
-            )
-            compoundDrawablePadding = dp(10)
+        // Isi tombol: ikon chip dan tulisan dalam satu baris di tengah, sama seperti CEK FASTBOOT di beranda
+        runBtn = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
             // Efek tekan tetap ada, tanpa latar sendiri agar kilau dan gradasi terlihat
             background = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, null)
-            stateListAnimator = null
             setPadding(dp(12), dp(8), dp(12), dp(8))
+            isClickable = true
+            isFocusable = true
             setOnClickListener { onRunRom() }
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
+        val runIcon = View(this).apply {
+            background = RomChipDrawable(RomColor.INK)
+            layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply {
+                marginEnd = dp(10)
+            }
+        }
+        runBtn.addView(runIcon)
+        val runText = textLine(tr("JALANKAN", "RUN"), 16f, color = RomColor.INK).apply {
+            typeface = Fonts.bold
+            letterSpacing = 0.1f
+        }
+        runBtn.addView(runText)
+        // Huruf kapital berada sedikit di bawah tengah kotak tulisan Android, jadi ikon diturunkan 0,036 kali ukuran huruf
+        runIcon.translationY = runText.textSize * 0.036f
         cta.addView(runBtn)
         runFrame.addView(cta, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(52)))
         // Kilau berjalan setelah lebar tombol diketahui, sama seperti di beranda
@@ -1088,14 +1093,9 @@ private fun animateByRealTime(view: View, periodMs: Long, onFrame: (Float) -> Un
 
 /**
  * Ikon chip untuk tombol JALANKAN: kotak dengan kaki di empat sisi dan panah turun di tengah.
- * Digambar dalam kotak 24 satuan (sama seperti ikon yang sudah disetujui), lalu diperkecil ke sizePx.
- * Ikon digeser turun sejauh shiftPx supaya pusatnya sama dengan tinggi huruf kapital.
+ * Digambar dalam kotak 24 satuan (sama seperti ikon yang sudah disetujui), lalu diperkecil mengikuti ukuran kotaknya.
  */
-private class RomChipDrawable(
-    private val inkColor: Int,
-    private val sizePx: Int,
-    private val shiftPx: Float
-) : Drawable() {
+private class RomChipDrawable(inkColor: Int) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = inkColor
         style = Paint.Style.STROKE
@@ -1122,19 +1122,11 @@ private class RomChipDrawable(
         moveTo(9.5f, 12.5f); lineTo(12f, 15f); lineTo(14.5f, 12.5f)
     }
 
-    // Tinggi ditambah dua kali geseran, supaya ikon bisa digeser tanpa mengubah tinggi tombol
-    override fun getIntrinsicWidth(): Int = sizePx
-
-    override fun getIntrinsicHeight(): Int = sizePx + Math.round(2f * shiftPx)
-
     override fun draw(canvas: Canvas) {
         val r = bounds
-        val s = sizePx / 24f
-        // Pusat ikon sama dengan pusat kotak, lalu digeser ke bawah
-        val left = r.left + (r.width() - sizePx) / 2f
-        val top = r.top + (r.height() - sizePx) / 2f + shiftPx
+        val s = minOf(r.width(), r.height()) / 24f
         canvas.save()
-        canvas.translate(left, top)
+        canvas.translate(r.left.toFloat(), r.top.toFloat())
         canvas.scale(s, s)
         canvas.drawRoundRect(6f, 6f, 18f, 18f, 2.5f, 2.5f, paint)
         canvas.drawPath(legs, paint)
