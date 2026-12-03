@@ -324,7 +324,7 @@ class MainActivity : FlasherBase() {
         cornerRadius = dp(14).toFloat()
     }
 
-    /** Kartu perangkat: garis tepi oranye ke peach, isi gelap, dan cahaya oranye di pojok kiri atas. */
+    /** Kartu perangkat: garis tepi oranye ke peach, isi gelap, cahaya oranye di pojok kiri atas, dan pola sirkuit di sisi kanan. */
     private fun orangeCardBackground(): LayerDrawable {
         val ring = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
@@ -341,9 +341,12 @@ class MainActivity : FlasherBase() {
             setColors(intArrayOf(Color.argb(61, 255, 105, 0), Color.argb(0, 255, 105, 0)))
             cornerRadius = dp(22).toFloat()
         }
-        return LayerDrawable(arrayOf<Drawable>(ring, fill, glow)).apply {
+        // Pola sirkuit dan sinyal yang berjalan (lihat CircuitCardDrawable), digambar paling atas di dalam kartu.
+        val circuit = CircuitCardDrawable(resources.displayMetrics.density)
+        return LayerDrawable(arrayOf<Drawable>(ring, fill, glow, circuit)).apply {
             setLayerInset(1, dp(2), dp(2), dp(2), dp(2))
             setLayerInset(2, dp(2), dp(2), dp(2), dp(2))
+            setLayerInset(3, dp(2), dp(2), dp(2), dp(2))
         }
     }
 
@@ -428,14 +431,14 @@ class MainActivity : FlasherBase() {
             clipChildren = false
         }
         // Huruf F diganti logo, jadi tulisannya tinggal "lashmate". Tulisannya diberi gradasi oranye ke peach, sama seperti angka perangkat.
-        val appName = textLine("lashmate", 24f, medium = true, color = Color.WHITE).apply {
+        val appName = textLine("lashmate", 26f, medium = true, color = Color.WHITE).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 // Jarak antara logo dan huruf l: 1 dp, sesuai mockup.
                 marginStart = dp(1)
             }
         }
         applyOrangeText(appName)
-        // Logo "√" menggantikan huruf F: tingginya sama dengan huruf F, dan tepi bawahnya duduk di garis dasar tulisan.
+        // Logo "√" menggantikan huruf F: tingginya 1,059 kali huruf F (logo A di mockup), dan tepi bawahnya duduk di garis dasar tulisan.
         val logo = LogoMarkView(this, HOME_GLOW, LogoMarkView.capHeightPx(appName.paint))
         titleRow.addView(logo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             // Logo digeser 4 dp ke kanan dari posisi semula. Ruang cahaya tetap diambil dari margin.
@@ -466,6 +469,15 @@ class MainActivity : FlasherBase() {
             orientation = LinearLayout.VERTICAL
             background = orangeCardBackground()
             setPadding(dp(20), dp(20), dp(20), dp(18))
+        }
+        // Pemicu gambar ulang untuk pola sirkuit di kartu. Kecepatan sinyal yang mengalir diatur di CircuitCardDrawable.
+        val circuitDecor = (card.background as LayerDrawable).getDrawable(3)
+        homeAnimators += ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1000L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { circuitDecor.invalidateSelf() }
+            start()
         }
         val cardTop = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -619,16 +631,16 @@ class MainActivity : FlasherBase() {
         menuGroup.addView(sectionLabel(tr("Menu", "Menu")))
         menuGroup.addView(homeRow(
             R.drawable.ic_home_disc, "FLASH FILE IMG",
-            tr("isi nama partisi, pilih file .img", "enter the partition name, pick a .img file")
+            tr("Flash file img untuk semua tipe", "enter the partition name, pick a .img file")
         ) { openScreen(FlashImgActivity::class.java) })
         menuGroup.addView(homeRow(
             R.drawable.ic_home_chip, "FLASH FASTBOOT ROM",
-            tr("pilih folder, lalu jalankan", "pick a folder, then run it")
+            tr("Flash rom fastboot all rom", "pick a folder, then run it")
         ) { openScreen(FlashRomActivity::class.java) })
         // ADB sideload: tidak perlu CEK FASTBOOT, layar itu memeriksa perangkat ADB sendiri
         menuGroup.addView(homeRow(
             R.drawable.ic_home_tray, "ADB SIDELOAD",
-            tr("kirim file .zip dari recovery lewat adb", "send a .zip file from recovery over adb")
+            tr("Kirim file zip dari recovery melalui adb", "send a .zip file from recovery over adb")
         ) { startActivity(Intent(this, AdbSideloadActivity::class.java)) })
         root.addView(menuGroup)
 

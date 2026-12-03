@@ -77,7 +77,7 @@ class AdbSideloadActivity : FlasherBase() {
         root.addView(back)
         root.addView(gradientTitle("ADB SIDELOAD", 22f))
         root.addView(textLine(
-            tr("kirim file .zip dari recovery lewat adb", "send a .zip file from recovery over adb"),
+            tr("Kirim file zip dari recovery melalui adb", "send a .zip file from recovery over adb"),
             13f,
             color = p.muted
         ))

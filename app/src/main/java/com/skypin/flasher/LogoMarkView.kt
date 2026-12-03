@@ -16,8 +16,8 @@ import kotlin.math.roundToInt
  * Logo "√" Flashmate, bentuknya sama dengan icon aplikasi: garis V, garis atas,
  * dan garis pendek di bawahnya. Semuanya oranye, sama seperti huruf F.
  *
- * [capPx] adalah tinggi huruf kapital tulisan di sebelahnya. Tinggi logo dibuat sama
- * dengan tinggi huruf itu, dan tepi bawah logo duduk di [baselineInView].
+ * [capPx] adalah tinggi huruf kapital tulisan di sebelahnya. Tinggi logo dibuat [LOGO_HEIGHT_FACTOR]
+ * kali tinggi huruf itu (logo A di mockup, sekitar +1 dp), dan tepi bawah logo duduk di [baselineInView].
  * Cahaya berdenyut lewat [glow] dan digambar di dalam kotak ini, jadi tidak terpotong.
  */
 class LogoMarkView(context: Context, private val glowColor: Int, private val capPx: Float) : View(context) {
@@ -29,12 +29,15 @@ class LogoMarkView(context: Context, private val glowColor: Int, private val cap
     /** Ruang kosong kiri dan kanan (px) untuk cahaya; dipakai sebagai margin negatif di MainActivity. */
     val padX: Int = padXf.roundToInt()
 
+    /** Tinggi logo (px): sedikit lebih tinggi dari huruf kapital, sesuai logo A di mockup. */
+    private val logoPx = capPx * LOGO_HEIGHT_FACTOR
+
     /** Garis dasar di dalam kotak ini (px): tepi bawah logo tepat di sini. */
     val baselineInView: Float
-        get() = padYf + capPx
+        get() = padYf + logoPx
 
-    /** Skala dari kotak tampak logo (satuan asli) ke piksel; tinggi logo sama dengan [capPx]. */
-    private val scale = capPx / VIS_H
+    /** Skala dari kotak tampak logo (satuan asli) ke piksel; tinggi logo sama dengan [logoPx]. */
+    private val scale = logoPx / VIS_H
     private val markW = VIS_W * scale
 
     /** Besar cahaya (px). Setiap perubahan langsung digambar ulang. */
@@ -58,7 +61,7 @@ class LogoMarkView(context: Context, private val glowColor: Int, private val cap
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(
             ceil(markW + 2 * padXf).toInt(),
-            ceil(capPx + 2 * padYf).toInt()
+            ceil(logoPx + 2 * padYf).toInt()
         )
     }
 
@@ -100,6 +103,9 @@ class LogoMarkView(context: Context, private val glowColor: Int, private val cap
     companion object {
         private const val PAD_X_DP = 10f
         private const val PAD_Y_DP = 8f
+
+        /** Tinggi logo dibanding tinggi huruf kapital: 17,92 dp dibagi 16,92 dp di mockup (logo A). */
+        private const val LOGO_HEIGHT_FACTOR = 1.059f
 
         // Kotak tampak logo dalam satuan asli, termasuk tebal garisnya: x, y, lebar, tinggi.
         private const val VIS_X = 336.75f
