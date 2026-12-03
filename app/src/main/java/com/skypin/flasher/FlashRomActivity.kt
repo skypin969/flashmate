@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
@@ -22,6 +23,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
@@ -270,6 +272,25 @@ class FlashRomActivity : FlasherBase() {
 
     // ---------- Layar MODE UJI: layar penuh, dibuka dari tombol pengaturan ----------
 
+    /**
+     * Bayangan seperti box-shadow di mockup: bentuk kotak membulat [radiusDp] yang naik [elevDp] dan berwarna [shadow].
+     * Jika [cast] false, tidak ada bayangan, tetapi tingkat naiknya tetap sama, supaya urutan gambar sama dengan mockup.
+     * Warna bayangan hanya bisa diatur di Android 9 ke atas. Di versi lama bayangannya hitam.
+     */
+    private fun softShadow(v: View, radiusDp: Int, elevDp: Int, shadow: Int, cast: Boolean = true) {
+        val radius = dp(radiusDp).toFloat()
+        v.elevation = dp(elevDp).toFloat()
+        v.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                if (cast) outline.setRoundRect(0, 0, view.width, view.height, radius) else outline.setEmpty()
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            v.outlineAmbientShadowColor = shadow
+            v.outlineSpotShadowColor = shadow
+        }
+    }
+
     /** Satu pilihan di layar MODE UJI. Warnanya diganti saat pilihan berubah, tanpa membuat ulang barisnya. */
     private class ModeChoice(
         val on: Boolean,
@@ -351,7 +372,7 @@ class FlashRomActivity : FlasherBase() {
         choices.add(rowOff)
         choices.forEach { paintModeChoice(it, selected = it.on == current) }
 
-        // Judul memakai kapsul yang sama dengan tombol Kembali. Baris judul 30 dp, kapsul 34 dp dipusatkan di dalamnya.
+        // Judul memakai kapsul yang sama dengan tombol Kembali. Baris judul 34 dp, sama tinggi dengan kapsul.
         val heading = textLine(tr("MODE UJI", "TEST MODE"), 22f, medium = true).apply { romGradientText(this) }
         val headPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -361,11 +382,12 @@ class FlashRomActivity : FlasherBase() {
             addView(heading)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34))
         }
+        softShadow(headPill, 12, 6, 0x47000000)
         val headRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER
             clipChildren = false
             addView(headPill)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34))
         }
 
         // Kartu pilihan: keterangan kecil, lalu dua baris pilihan. Garis tepinya berjalan seperti kartu di menu awal.
@@ -373,6 +395,7 @@ class FlashRomActivity : FlasherBase() {
         val cardBody = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
             background = romCard(24, ring = true)
             setPadding(dp(16), dp(16), dp(16), dp(16))
             addView(captionView)
@@ -380,25 +403,32 @@ class FlashRomActivity : FlasherBase() {
             addView(rowOff.row)
         }
         val cardFrame = FrameLayout(this).apply {
+            clipChildren = false
             addView(
                 cardBody,
                 FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             )
             addView(romBeam(24))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(316)).apply {
-                topMargin = dp(16)
+                topMargin = dp(14)
             }
         }
+        // Bayangan kartu dipasang di bingkai luarnya (tanpa latar), jadi isi dan garis berjalan tetap di atasnya
+        softShadow(cardFrame, 24, 12, 0x59000000)
 
         // Tombol Kembali di bawah kartu, di tengah. Menutup layar MODE UJI.
         val backBtn = romBackButton { hideModeUjiScreen() }.apply {
+            clipChildren = false
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)).apply {
                 topMargin = dp(16)
             }
         }
+        // Tombol Kembali digambar di atas kartu, seperti di mockup. Bayangan kapsulnya dipasang di dalam tombol.
+        softShadow(backBtn, 0, 12, 0, cast = false)
+        softShadow(backBtn.getChildAt(0), 12, 6, 0x47000000)
         // Ruang kosong di atas kelompok ini, sama seperti di mockup
         val topSpace = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50))
         }
 
         return LinearLayout(this).apply {
@@ -441,11 +471,14 @@ class FlashRomActivity : FlasherBase() {
             addView(titleView)
             addView(descView)
         }
+        // Tingkat naik sama dengan ubin (tanpa bayangan), supaya tulisan tergambar di atas bayangan ubin
+        softShadow(textCol, 0, 8, 0, cast = false)
         // Tanda centang hanya tampil di baris yang sedang dipilih
         val checkIcon = PathIcon(this, RomColor.INK, 3f) { checkPath(it) }
         val dot = FrameLayout(this).apply {
             addView(checkIcon, FrameLayout.LayoutParams(dp(13), dp(13), Gravity.CENTER))
         }
+        softShadow(dot, 0, 8, 0, cast = false)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -459,6 +492,8 @@ class FlashRomActivity : FlasherBase() {
             addView(textCol)
             addView(dot, LinearLayout.LayoutParams(dp(26), dp(26)))
         }
+        // Bayangan baris yang dipilih dan ubin boleh keluar dari kotak barisnya, seperti di mockup
+        row.clipChildren = false
         return ModeChoice(on, row, tile, descView, dot, checkIcon)
     }
 
@@ -473,7 +508,9 @@ class FlashRomActivity : FlasherBase() {
             cornerRadius = dp(20).toFloat()
             setStroke(dp(1), if (selected) Color.parseColor("#80FFB36B") else RomColor.LINE_SOFT)
         }
-        c.tile.background = if (selected) {
+        softShadow(c.row, 20, 6, 0x47000000, cast = selected)
+        // Ubin: isi gradasi, kilau tipis di tepi atas (seperti inset highlight di mockup), dan bayangan
+        val face = if (selected) {
             GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(RomColor.ORANGE, RomColor.PEACH)).apply {
                 cornerRadius = dp(18).toFloat()
             }
@@ -486,6 +523,18 @@ class FlashRomActivity : FlasherBase() {
                 setStroke(dp(1), Color.parseColor("#14FFFFFF"))
             }
         }
+        val shine = GradientDrawable().apply {
+            setColor(if (selected) 0x59FFFFFF else 0x1FFFFFFF)
+            cornerRadius = dp(18).toFloat()
+        }
+        // Lapisan isi turun 1 dp, jadi kilau di bawahnya hanya terlihat sebagai garis tipis di tepi atas
+        c.tile.background = LayerDrawable(arrayOf<Drawable>(shine, face)).apply {
+            setLayerInset(1, 0, dp(1), 0, 0)
+        }
+        // Oranye untuk ubin yang dipilih (cahaya di bawahnya), hitam untuk yang tidak dipilih
+        softShadow(c.tile, 18, 8, if (selected) 0x59FF6900 else 0x59000000)
+        // Bayangan tulisan ON atau OFF, sama dengan text-shadow di mockup
+        c.tile.setShadowLayer(dp(4).toFloat(), 0f, dp(2).toFloat(), if (selected) 0x40000000 else 0x59000000)
         c.tile.setTextColor(if (selected) Color.WHITE else Color.parseColor("#9AA3B2"))
         c.desc.setTextColor(if (selected) RomColor.SEC else RomColor.MUTED)
         c.dot.background = if (selected) {
