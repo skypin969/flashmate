@@ -1,13 +1,31 @@
 package com.skypin.flasher
 
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -24,7 +42,6 @@ class FlashImgActivity : FlasherBase() {
     @Volatile private var imgName = ""
     @Volatile private var imgSize = 0L
 
-    private lateinit var backBtn: View
     private lateinit var partitionInput: EditText
     private lateinit var imgInfo: TextView
     private lateinit var formPanel: LinearLayout
@@ -185,7 +202,7 @@ class FlashImgActivity : FlasherBase() {
         imgUri = null
         imgName = ""
         imgSize = 0L
-        imgInfo.text = tr("belum ada file .img yang di pilih", "no .img file chosen yet")
+        imgInfo.text = tr("Belum ada file .img yang dipilih", "No .img file chosen yet")
         resultPanel.visibility = View.GONE
         formPanel.visibility = View.VISIBLE
     }
@@ -197,100 +214,366 @@ class FlashImgActivity : FlasherBase() {
         }
     }
 
-    /** Tombol sekunder bergaris neon: isi gelap, garis pinggir dan tulisan bergradasi. */
-    private fun neonOutline(label: String, radiusDp: Int, textSp: Float, padDp: Int, action: () -> Unit): TextView {
-        val p = pal()
-        val outer = GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(NeonTheme.VIOLET, NeonTheme.MAGENTA, NeonTheme.CYAN)
-        ).apply { cornerRadius = dp(radiusDp).toFloat() }
-        val inner = GradientDrawable().apply {
-            setColor(p.card)
-            cornerRadius = dp(radiusDp - 1).toFloat()
+    /** Latar halaman: gradasi abu ke gelap, dengan cahaya oranye di kanan atas dan kiri bawah. */
+    private fun romBackground(): LayerDrawable {
+        val base = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(ImgColor.BG_TOP, ImgColor.BG_BOTTOM)
+        )
+        return LayerDrawable(arrayOf<Drawable>(
+            base,
+            radialGlow(ImgColor.GLOW_STRONG, 1f, 0f, 300, 0),
+            radialGlow(ImgColor.GLOW_SOFT, 0f, 1f, 260, 0)
+        ))
+    }
+
+    /** Cahaya radial dari titik (cx, cy) yang memudar ke transparan. Posisi dalam pecahan dari ukuran kotak. */
+    private fun radialGlow(color: Int, cx: Float, cy: Float, radiusDp: Int, cornerDp: Int): GradientDrawable =
+        GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            colors = intArrayOf(color, color and 0x00FFFFFF)
+            setGradientCenter(cx, cy)
+            gradientRadius = dp(radiusDp).toFloat()
+            cornerRadius = dp(cornerDp).toFloat()
         }
-        val layers = LayerDrawable(arrayOf(outer, inner)).apply {
-            setLayerInset(1, dp(2), dp(2), dp(2), dp(2))
+
+    /** Kartu oranye-putih: garis pinggir gradasi (jika [ring]), isi gelap, dan cahaya kiri atas. */
+    private fun romCard(radiusDp: Int, ring: Boolean): LayerDrawable {
+        val inset = if (ring) dp(2) else 0
+        val innerDp = if (ring) radiusDp - 2 else radiusDp
+        val layers = mutableListOf<Drawable>()
+        if (ring) {
+            layers.add(
+                GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(ImgColor.ORANGE, ImgColor.PEACH_SOFT)
+                ).apply { cornerRadius = dp(radiusDp).toFloat() }
+            )
         }
-        return textLine(label, textSp, medium = true, color = p.text).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(padDp), dp(10), dp(padDp), dp(10))
-            background = layers
-            typeface = Fonts.medium
-            setOnClickListener { action() }
-            applyNeonText(this)
+        layers.add(GradientDrawable().apply {
+            setColor(ImgColor.CARD)
+            cornerRadius = dp(innerDp).toFloat()
+        })
+        layers.add(radialGlow(ImgColor.GLOW_CARD, 0f, 0f, 220, innerDp))
+        val card = LayerDrawable(layers.toTypedArray())
+        for (i in 1 until layers.size) card.setLayerInset(i, inset, inset, inset, inset)
+        return card
+    }
+
+    /** Kotak oranye solid untuk ikon di dalam kartu dan popup. */
+    private fun romOrangeTile(radiusDp: Int): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(ImgColor.ORANGE, ImgColor.PEACH)).apply {
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+
+    /** Baris kaca: gradasi abu tua dengan garis pinggir tipis. */
+    private fun romRowBg(radiusDp: Int, stroke: Int = ImgColor.LINE_SOFT): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(ImgColor.SUB, ImgColor.SUB_END)).apply {
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(dp(1), stroke)
+        }
+
+    /** Lingkaran kaca dengan garis pinggir peach, untuk tanda panah. */
+    private fun glassCircle(): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        gradientType = GradientDrawable.RADIAL_GRADIENT
+        colors = intArrayOf(Color.parseColor("#3DFFE2C2"), Color.parseColor("#0FFFFFFF"))
+        setGradientCenter(0.3f, 0.24f)
+        gradientRadius = dp(18).toFloat()
+        setStroke(dp(1), ImgColor.CIRCLE_BORDER)
+    }
+
+    /** Tulisan bergradasi oranye ke [to]. Dipasang setelah teks diisi. */
+    private fun romGradientText(view: TextView, to: Int = ImgColor.PEACH) {
+        view.post {
+            val width = view.paint.measureText(view.text.toString())
+            view.paint.shader = LinearGradient(
+                0f, 0f, width, 0f,
+                intArrayOf(ImgColor.ORANGE, to), null, Shader.TileMode.CLAMP
+            )
+            view.invalidate()
         }
     }
 
+    /** Keterangan kecil di dalam kartu, tebal 600. */
+    private fun romCaption(s: String, color: Int = ImgColor.SEC): TextView =
+        textLine(s, 12f, color = color).apply { typeface = Fonts.semibold }
+
+    /** Tombol Kembali: kapsul gelap berisi lingkaran kaca dengan tanda <, lalu tulisan Kembali. */
+    private fun romBackButton(onClick: () -> Unit): LinearLayout {
+        val circle = FrameLayout(this).apply {
+            background = glassCircle()
+            addView(
+                PathIcon(this@FlashImgActivity, Color.WHITE, 2.4f) { chevronPath(it, left = true) },
+                FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER)
+            )
+        }
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = romRowBg(12, ImgColor.BACK_BORDER)
+            setPadding(dp(6), 0, dp(14), 0)
+            addView(circle, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) })
+            addView(textLine(tr("Kembali", "Back"), 14f, medium = true, color = ImgColor.TEXT))
+        }
+        pill.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34))
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            addView(pill)
+            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
+        }
+    }
+
+    /** Garis berjalan di tepi kotak, ukurannya sama dengan kotak di bawahnya. Tidak menangkap sentuhan. */
+    private fun romBeam(radiusDp: Int): View = View(this).apply {
+        background = FlashBeamDrawable(dp(radiusDp - 1).toFloat(), dp(2).toFloat(), dp(3).toFloat(), dp(2).toFloat())
+        layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
+    }
+
+    /** Kotak log: gradasi gelap, judul "Log" dengan titik oranye, lalu isi log. */
+    private fun romLogBox(): LinearLayout {
+        val box = makeLog(fill = true)
+        val title = box.getChildAt(0)
+        box.removeViewAt(0)
+        val dot = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(ImgColor.ORANGE, ImgColor.PEACH)
+            ).apply { shape = GradientDrawable.OVAL }
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6))
+            addView(dot, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) })
+            addView(title)
+        }
+        box.addView(head, 0)
+        (title as? TextView)?.apply {
+            setTextColor(ImgColor.PEACH)
+            textSize = 13f
+            typeface = Fonts.semibold
+        }
+        box.background = romCard(20, ring = true)
+        box.setPadding(dp(14), dp(12), dp(14), dp(12))
+        return box
+    }
+
+    /** Susunan layar: tombol Kembali, judul, form, tombol FLASH FILE, hasil, dan log. Gaya mengikuti FLASH FASTBOOT ROM. */
     private fun buildUi() {
         val p = pal()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(8))
+            clipChildren = false
         }
 
-        // Jarak atas dibuat kecil supaya isi halaman naik dan log bisa lebih tinggi
-        backBtn = backButton { finish() }
-        backBtn.minimumHeight = dp(32)
-        backBtn.setPadding(dp(4), 0, dp(12), 0)
-        backBtn.layoutParams = lp(top = 0)
-        content.addView(backBtn)
-        content.addView(textLine(tr("FLASH FILE IMG", "FLASH FILE IMG"), 22f, medium = true).apply {
-            applyNeonText(this)
-        })
-        val tgt = Session.target
-        content.addView(
-            caption(
-                if (tgt != null) "${marketName(tgt.product)} · ${tgt.product}"
-                else tr("Target belum dicek", "Target not checked yet")
-            )
-        )
+        // Baris atas: tombol Kembali di kiri, seperti FLASH FASTBOOT ROM
+        val back = romBackButton { finish() }
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(back)
+        }
+        content.addView(topRow)
 
-        formPanel = box()
-        formPanel.addView(caption(tr("nama partisi", "partition name")))
+        // Judul bergradasi oranye, lalu nama perangkat di bawahnya
+        val tgt = Session.target
+        val titleBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        titleBlock.addView(textLine(tr("FLASH FILE IMG", "FLASH FILE IMG"), 22f, medium = true).apply {
+            romGradientText(this)
+        })
+        titleBlock.addView(
+            romCaption(
+                if (tgt != null) "${marketName(tgt.product)} · ${tgt.product}"
+                else tr("Target belum dicek", "Target not checked yet"),
+                ImgColor.MUTED
+            ).apply { setPadding(0, dp(8), 0, dp(2)) }
+        )
+        content.addView(titleBlock)
+
+        // Form: kartu oranye-putih berisi nama partisi, pilihan cepat, dan baris PILIH FILE
+        formPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        formPanel.layoutParams = lp(top = 10, bottom = 0)
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = romCard(24, ring = true)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        card.addView(romCaption(tr("Nama partisi", "Partition name")).apply {
+            setPadding(0, 0, 0, dp(6))
+        })
         partitionInput = EditText(this).apply {
             hint = tr("contoh: boot, init_boot, vendor_boot, recovery", "example: boot, init_boot, vendor_boot, recovery")
-            setHintTextColor(p.muted)
-            setTextColor(p.text)
+            setHintTextColor(ImgColor.MUTED)
+            setTextColor(ImgColor.TEXT)
             typeface = Fonts.regular
             textSize = 13f
             setSingleLine(true)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = rounded(p.sub, 10, p.border)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = romRowBg(14)
         }
-        formPanel.addView(partitionInput)
+        card.addView(partitionInput)
 
-        // Tombol pilihan cepat, dua per baris
+        // Pilihan cepat nama partisi, dua per baris
         for (rowNames in listOf("boot", "init_boot", "vendor_boot", "recovery").chunked(2)) {
             val chips = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(0, dp(8), 0, 0)
             }
             for ((i, name) in rowNames.withIndex()) {
-                val chip = neonOutline(name, 20, 13f, 8) { partitionInput.setText(name) }
-                chip.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                val chip = textLine(name, 13f, medium = true, color = ImgColor.TEXT).apply {
+                    gravity = Gravity.CENTER
+                    background = romRowBg(14, ImgColor.RING_BORDER)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { partitionInput.setText(name) }
+                }
+                chip.layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply {
                     marginStart = if (i > 0) dp(8) else 0
                 }
                 chips.addView(chip)
             }
-            formPanel.addView(chips)
+            card.addView(chips)
         }
 
-        formPanel.addView(caption(tr("file .img", ".img file")))
-        val bPick = neonOutline(tr("PILIH FILE", "CHOOSE FILE"), 10, 15f, 12) { pickFile(REQ_PICK_IMG) }
-        bPick.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(8)
-        }
-        formPanel.addView(bPick)
-        imgInfo = textLine(tr("belum ada file .img yang di pilih", "no .img file chosen yet"), 13f, color = p.muted, mono = true)
-        imgInfo.setPadding(0, dp(8), 0, 0)
-        formPanel.addView(imgInfo)
+        card.addView(romCaption(tr("File .img", ".img file")).apply {
+            setPadding(0, dp(14), 0, dp(6))
+        })
 
-        val bFlash = btn(tr("FLASH FILE", "FLASH FILE"), BtnStyle.PRIMARY) { onFlash() }
-        formPanel.addView(bFlash)
-        // Jarak ke tulisan Target sama dengan FLASH FASTBOOT ROM: 10 dp
-        formPanel.layoutParams = lp(top = 10, bottom = 0)
+        // Baris PILIH FILE: ubin oranye dengan ikon file, keterangan file, dan panah lingkaran kaca
+        val pickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = romRowBg(20)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { pickFile(REQ_PICK_IMG) }
+        }
+        val fileTile = FrameLayout(this).apply {
+            background = romOrangeTile(14)
+            addView(
+                PathIcon(this@FlashImgActivity, ImgColor.INK, 2f) { fileIconPath(it) },
+                FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+            )
+        }
+        pickRow.addView(fileTile, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
+        val pickText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        pickText.addView(textLine(tr("PILIH FILE", "CHOOSE FILE"), 15f, medium = true, color = ImgColor.TEXT))
+        imgInfo = textLine(
+            tr("Belum ada file .img yang dipilih", "No .img file chosen yet"),
+            12f,
+            color = ImgColor.MUTED,
+            mono = true
+        ).apply { setPadding(0, dp(2), 0, 0) }
+        pickText.addView(imgInfo)
+        pickRow.addView(pickText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val arrow = FrameLayout(this).apply {
+            background = glassCircle()
+            addView(
+                PathIcon(this@FlashImgActivity, ImgColor.PEACH, 2.4f) { chevronPath(it, left = false) },
+                FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
+            )
+        }
+        pickRow.addView(arrow, LinearLayout.LayoutParams(dp(30), dp(30)))
+        card.addView(
+            pickRow,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        )
+
+        // Kartu dengan garis berjalan di tepinya, sama seperti kartu form di FLASH FASTBOOT ROM
+        val formFrame = FrameLayout(this).apply {
+            clipChildren = false
+            addView(
+                card,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+            )
+            addView(romBeam(24))
+        }
+        formPanel.addView(
+            formFrame,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+
+        // Tombol FLASH FILE: gradasi oranye dengan kilau putih yang berjalan, sama dengan JALANKAN di FLASH FASTBOOT ROM
+        val flashFrame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+        }
+        val cta = FrameLayout(this).apply {
+            background = LayerDrawable(arrayOf<Drawable>(
+                GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(ImgColor.ORANGE, ImgColor.PEACH)
+                ).apply { cornerRadius = dp(26).toFloat() },
+                GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(Color.parseColor("#47FFFFFF"), Color.parseColor("#00FFFFFF"))
+                ).apply { cornerRadius = dp(26).toFloat() }
+            ))
+            clipToOutline = true
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+        }
+        val sheen = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(97, 255, 255, 255), Color.argb(0, 255, 255, 255))
+            )
+            layoutParams = FrameLayout.LayoutParams(dp(120), FrameLayout.LayoutParams.MATCH_PARENT)
+            // Mulai dari luar kiri tombol, supaya tidak terlihat sekilas sebelum animasi jalan
+            translationX = -dp(120).toFloat()
+        }
+        cta.addView(sheen)
+        val flashRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            // Efek tekan tetap ada, tanpa latar sendiri agar kilau dan gradasi terlihat
+            background = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, null)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onFlash() }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        flashRow.addView(textLine(tr("FLASH FILE", "FLASH FILE"), 16f, color = ImgColor.INK).apply {
+            typeface = Fonts.bold
+            letterSpacing = 0.1f
+        })
+        cta.addView(flashRow)
+        flashFrame.addView(cta, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(52)))
+        // Kilau berjalan setelah lebar tombol diketahui, sama seperti di beranda
+        cta.post {
+            animateByRealTime(sheen, 3200L) { pos ->
+                sheen.translationX = -dp(120).toFloat() + (cta.width + dp(120)).toFloat() * pos
+            }
+        }
+        formPanel.addView(flashFrame)
         content.addView(formPanel)
 
+        // Kartu hasil: tampil setelah flash selesai, isinya tidak berubah
         resultPanel = box()
         resultPanel.visibility = View.GONE
         resultPanel.addView(textLine(tr("Flash Berhasil", "Flash Successful"), 16f, medium = true, color = p.okText))
@@ -301,6 +584,258 @@ class FlashImgActivity : FlasherBase() {
         resultPanel.addView(btn(tr("REBOOT PERANGKAT", "REBOOT DEVICE"), BtnStyle.PRIMARY) { onReboot() })
         content.addView(resultPanel)
 
-        setContentView(logPage(ScrollView(this).apply { addView(content) }))
+        // Halaman: isi di atas, lalu log yang mengisi sisa layar sampai bawah
+        val scroll = ScrollView(this).apply { addView(content) }
+        val logFrame = FrameLayout(this).apply {
+            addView(
+                romLogBox(),
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            )
+            addView(romBeam(20))
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = romBackground()
+            // Latar ikut masuk ke area bar status HP, isi tetap di bawahnya
+            setOnApplyWindowInsetsListener { v, insets ->
+                v.setPadding(0, insets.systemWindowInsetTop, 0, 0)
+                insets
+            }
+        }
+        root.addView(
+            scroll,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+        root.addView(
+            logFrame,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                topMargin = dp(14)
+                marginStart = dp(16)
+                marginEnd = dp(16)
+                bottomMargin = dp(16)
+            }
+        )
+        setContentView(root)
     }
+
+    /** Ikon file: dokumen dengan sudut terlipat, digambar dalam kotak 24 satuan. */
+    private fun fileIconPath(s: Float): Path = Path().apply {
+        moveTo(6f * s, 3f * s)
+        lineTo(14f * s, 3f * s)
+        lineTo(18f * s, 7f * s)
+        lineTo(18f * s, 21f * s)
+        lineTo(6f * s, 21f * s)
+        close()
+        moveTo(14f * s, 3f * s)
+        lineTo(14f * s, 7f * s)
+        lineTo(18f * s, 7f * s)
+    }
+}
+
+/** Warna halaman FLASH FILE IMG. Salinan dari RomColor di FlashRomActivity, nilainya sama. */
+private object ImgColor {
+    val ORANGE: Int = Color.parseColor("#FF6900")
+    val PEACH: Int = Color.parseColor("#FFB36B")
+    val PEACH_LIGHT: Int = Color.parseColor("#FFD9A8")
+    val PEACH_SOFT: Int = Color.parseColor("#40FFB36B")
+    val INK: Int = Color.parseColor("#0A0F1A")
+    val BG_TOP: Int = Color.parseColor("#3F424B")
+    val BG_BOTTOM: Int = Color.parseColor("#1E2128")
+    val CARD: Int = Color.parseColor("#2A2E37")
+    val SUB: Int = Color.parseColor("#373A43")
+    val SUB_END: Int = Color.parseColor("#2E323B")
+    val BORDER: Int = Color.parseColor("#3F4450")
+    val LINE_SOFT: Int = Color.parseColor("#17FFFFFF")
+    val DIVIDER: Int = Color.parseColor("#12FFFFFF")
+    val TEXT: Int = Color.parseColor("#E8EAF0")
+    val SEC: Int = Color.parseColor("#B9BFCC")
+    val MUTED: Int = Color.parseColor("#A0A7B5")
+    val WARN: Int = Color.parseColor("#F5CD7A")
+    val WARN_BG: Int = Color.parseColor("#4A3D1C")
+    val WARN_SOFT: Int = Color.parseColor("#1AF5CD7A")
+    val GLOW_STRONG: Int = Color.parseColor("#6BFF6900")
+    val GLOW_SOFT: Int = Color.parseColor("#29FF6900")
+    val GLOW_CARD: Int = Color.parseColor("#3DFF6900")
+    val GLOW_TILE: Int = Color.parseColor("#47FF6900")
+    val GLOW_WARN_TILE: Int = Color.parseColor("#38F5CD7A")
+    val RING_BORDER: Int = Color.parseColor("#8CFFCDA0")
+    val RING_WARN: Int = Color.parseColor("#8CF5CD7A")
+    val BACK_BORDER: Int = Color.parseColor("#4DFFCDA0")
+    val CIRCLE_BORDER: Int = Color.parseColor("#CCFFCDA0")
+}
+
+/**
+ * Cahaya yang berjalan mengelilingi garis tepi kartu. Cahaya bergerak dengan jarak yang sama di setiap titik garis,
+ * bukan dengan sudut, jadi kecepatannya tetap di lengkungan dan di sisi lurus. Bentuknya sama seperti sebelumnya:
+ * ekor redup di belakang, kepala terang di depan, dan sinar luar yang kabur.
+ */
+private class FlashBeamDrawable(
+    private val radius: Float,
+    private val lineWidth: Float,
+    private val glowWidth: Float,
+    private val glowBlur: Float
+) : Drawable() {
+
+    /** Potongan garis dengan satu warna. uFrom dan uTo adalah jarak di belakang kepala. */
+    private class Piece(val uFrom: Float, val uTo: Float, val color: Int)
+
+    companion object {
+        // Satu putaran: 5 detik
+        private const val PERIOD_MS = 5000L
+        // Panjang sinar di depan kepala dan panjang ekor, sebagai bagian dari keliling
+        private const val AHEAD = 0.02f
+        private const val TAIL = 0.11f
+        // Bagian ekor yang masih terang: 40% dari panjang ekor
+        private const val RAMP = 0.044f
+        private const val CORE_PIECES = 32
+        private const val GLOW_PIECES = 8
+        // Sinar luar memakai alpha 140 (sekitar 0,55), sama seperti sebelumnya
+        private const val GLOW_ALPHA = 0.549f
+    }
+
+    private val rect = RectF()
+    private val path = Path()
+    private val measure = PathMeasure()
+    private val piece = Path()
+    private var length = 0f
+    private val corePieces = ArrayList<Piece>()
+    private val glowPieces = ArrayList<Piece>()
+    private val startMs = SystemClock.uptimeMillis()
+
+    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = lineWidth
+        strokeCap = Paint.Cap.BUTT
+    }
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = glowWidth
+        strokeCap = Paint.Cap.BUTT
+        maskFilter = BlurMaskFilter(glowBlur, BlurMaskFilter.Blur.NORMAL)
+    }
+
+    override fun onBoundsChange(bounds: Rect) {
+        super.onBoundsChange(bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) {
+            length = 0f
+            return
+        }
+        // Garis digambar di tengah lebarnya, supaya pas di atas garis tepi kartu
+        rect.set(bounds)
+        rect.inset(lineWidth / 2f, lineWidth / 2f)
+        path.reset()
+        path.addRoundRect(rect, radius, radius, Path.Direction.CW)
+        measure.setPath(path, true)
+        length = measure.length
+        corePieces.clear()
+        glowPieces.clear()
+        buildPieces(corePieces, CORE_PIECES, 1f)
+        buildPieces(glowPieces, GLOW_PIECES, GLOW_ALPHA)
+    }
+
+    /** Membagi sinar menjadi potongan kecil, masing-masing dengan warnanya sendiri. */
+    private fun buildPieces(list: MutableList<Piece>, count: Int, alphaMul: Float) {
+        val from = -AHEAD * length
+        val step = (TAIL * length - from) / count
+        for (k in 0 until count) {
+            val u0 = from + step * k
+            val u1 = u0 + step
+            val c = colorAt((u0 + u1) / 2f)
+            val a = (Color.alpha(c) * alphaMul).toInt()
+            list.add(Piece(u0, u1, Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))))
+        }
+    }
+
+    /** Warna sinar pada jarak u dari kepala. Nilai u negatif berarti di depan kepala. */
+    private fun colorAt(u: Float): Int {
+        val ramp = RAMP * length
+        val tail = TAIL * length
+        return when {
+            u < 0f -> {
+                val t = Math.min(1f, -u / (AHEAD * length))
+                Color.argb(alphaByte(1f - t), 255, 236, 214)
+            }
+            u < ramp -> {
+                val t = u / ramp
+                Color.argb(alphaByte(1f - 0.412f * t), 255, (236f - 131f * t).toInt(), (214f - 214f * t).toInt())
+            }
+            else -> {
+                val t = Math.min(1f, (u - ramp) / (tail - ramp))
+                Color.argb(alphaByte(0.588f * (1f - t)), 255, 105, 0)
+            }
+        }
+    }
+
+    private fun alphaByte(a: Float): Int = (a.coerceIn(0f, 1f) * 255f).toInt()
+
+    override fun draw(canvas: Canvas) {
+        if (length <= 0f) return
+        val elapsed = (SystemClock.uptimeMillis() - startMs) % PERIOD_MS
+        // Posisi kepala dalam jarak: satu putaran penuh = satu keliling, jadi kecepatannya sama di mana pun
+        val head = elapsed.toFloat() * length / PERIOD_MS
+        for (p in glowPieces) drawPiece(canvas, p, head, glowPaint)
+        for (p in corePieces) drawPiece(canvas, p, head, corePaint)
+        // Minta gambar berikutnya, supaya cahaya terus berjalan
+        invalidateSelf()
+    }
+
+    private fun drawPiece(canvas: Canvas, p: Piece, head: Float, paint: Paint) {
+        piece.reset()
+        addArc(head - p.uTo, head - p.uFrom)
+        paint.color = p.color
+        canvas.drawPath(piece, paint)
+    }
+
+    /** Menambahkan potongan garis dari jarak a sampai b. Bila melewati titik awal, potongannya dibagi dua. */
+    private fun addArc(a: Float, b: Float) {
+        var s = a % length
+        if (s < 0f) s += length
+        val e = s + (b - a)
+        if (e <= length) {
+            measure.getSegment(s, e, piece, true)
+        } else {
+            measure.getSegment(s, length, piece, true)
+            measure.getSegment(0f, e - length, piece, false)
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {
+        corePaint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        corePaint.colorFilter = colorFilter
+        glowPaint.colorFilter = colorFilter
+    }
+
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+/** Tanda panah: kiri untuk Kembali, kanan untuk PILIH FOLDER. */
+private fun chevronPath(s: Float, left: Boolean): Path = Path().apply {
+    if (left) {
+        moveTo(14f * s, 7.5f * s)
+        lineTo(10f * s, 12f * s)
+        lineTo(14f * s, 16.5f * s)
+    } else {
+        moveTo(9f * s, 6f * s)
+        lineTo(15f * s, 12f * s)
+        lineTo(9f * s, 18f * s)
+    }
+}
+
+/**
+ * Menggerakkan tampilan sesuai waktu nyata, sehingga geraknya rata dan tidak ikut skala animasi di pengaturan HP.
+ * onFrame menerima posisi 0 sampai 1 dalam satu periode. Gerakan berhenti sendiri saat tampilan lepas dari layar.
+ */
+private fun animateByRealTime(view: View, periodMs: Long, onFrame: (Float) -> Unit) {
+    val startMs = SystemClock.uptimeMillis()
+    view.postOnAnimation(object : Runnable {
+        override fun run() {
+            if (!view.isAttachedToWindow) return
+            val position = ((SystemClock.uptimeMillis() - startMs) % periodMs).toFloat() / periodMs
+            onFrame(position)
+            view.postOnAnimation(this)
+        }
+    })
 }
