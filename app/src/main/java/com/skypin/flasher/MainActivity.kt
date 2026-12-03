@@ -8,6 +8,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -637,7 +638,8 @@ class MainActivity : FlasherBase() {
 
         // Cahaya yang berjalan mengelilingi garis tepi kartu, mengikuti sudut membulatnya.
         // Radius 23 dp = radius kartu (24 dp) dikurangi setengah garis (1 dp), supaya pas di garis tepi.
-        val beamDrawable = BorderBeamDrawable(dp(23).toFloat(), dp(2).toFloat())
+        // Garis inti 2 dp; sinar luar 3 dp yang diburamkan 2 dp, seperti mockup Opsi 1
+        val beamDrawable = BorderBeamDrawable(dp(23).toFloat(), dp(2).toFloat(), dp(3).toFloat(), dp(2).toFloat())
         cardFrame.addView(View(this).apply {
             background = beamDrawable
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -895,8 +897,16 @@ private val BEAM_HEAD_OFF: Int = Color.argb(0, 255, 236, 214)
  * Cahaya yang berjalan mengelilingi garis tepi kartu. Warnanya diputar mengelilingi pusat,
  * sedangkan bentuk garisnya tetap, jadi cahaya selalu mengikuti sudut membulat kartu.
  */
-private class BorderBeamDrawable(private val radius: Float, private val lineWidth: Float) : Drawable() {
+private class BorderBeamDrawable(
+    private val radius: Float,
+    private val lineWidth: Float,
+    private val glowWidth: Float,
+    private val glowBlur: Float
+) : Drawable() {
     private val rect = RectF()
+    private val glowRect = RectF()
+    // Jari-jari sinar luar dibuat supaya tepi luarnya sama dengan tepi luar garis inti
+    private val glowRadius = radius + lineWidth / 2f - glowWidth / 2f
     private val matrix = Matrix()
     private var sweep: SweepGradient? = null
     private var angle = 0f
@@ -906,11 +916,12 @@ private class BorderBeamDrawable(private val radius: Float, private val lineWidt
         style = Paint.Style.STROKE
         strokeWidth = lineWidth
     }
-    // Sinar tipis di sekitar garis inti, dibuat lebih redup
+    // Sinar luar yang lebih tebal, diburamkan, dan sedikit transparan (sama seperti mockup Opsi 1)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = lineWidth * 3f
-        alpha = 120
+        strokeWidth = glowWidth
+        maskFilter = BlurMaskFilter(glowBlur, BlurMaskFilter.Blur.NORMAL)
+        alpha = 140
     }
 
     fun setAngle(degrees: Float) {
@@ -923,6 +934,8 @@ private class BorderBeamDrawable(private val radius: Float, private val lineWidt
         // Garis digambar di tengah lebarnya, supaya pas di atas garis tepi kartu
         rect.set(bounds)
         rect.inset(lineWidth / 2f, lineWidth / 2f)
+        glowRect.set(bounds)
+        glowRect.inset(glowWidth / 2f, glowWidth / 2f)
         // Dari sudut ke sudut: transparan, lalu cahaya terang di ujung depannya
         val shader = SweepGradient(
             bounds.exactCenterX(),
@@ -937,9 +950,10 @@ private class BorderBeamDrawable(private val radius: Float, private val lineWidt
 
     override fun draw(canvas: Canvas) {
         val s = sweep ?: return
-        matrix.setRotate(angle, bounds.exactCenterX(), bounds.exactCenterY())
+        // Mulai dari atas (jam 12) seperti mockup; SweepGradient mulai dari kanan (jam 3), jadi diputar -90 derajat
+        matrix.setRotate(angle - 90f, bounds.exactCenterX(), bounds.exactCenterY())
         s.setLocalMatrix(matrix)
-        canvas.drawRoundRect(rect, radius, radius, glowPaint)
+        canvas.drawRoundRect(glowRect, glowRadius, glowRadius, glowPaint)
         canvas.drawRoundRect(rect, radius, radius, corePaint)
     }
 
