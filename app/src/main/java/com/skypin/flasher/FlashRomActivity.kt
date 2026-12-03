@@ -1,7 +1,12 @@
 package com.skypin.flasher
 
 import android.content.Context
+import android.animation.Animator
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
@@ -19,11 +24,13 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
@@ -90,6 +97,7 @@ class FlashRomActivity : FlasherBase() {
     private lateinit var missingText: TextView
     private lateinit var scriptRow: LinearLayout
     private lateinit var runBtn: Button
+    private lateinit var runFrame: FrameLayout
     private lateinit var checkCard: LinearLayout
     private lateinit var progressBox: LinearLayout
     private lateinit var progressHead: TextView
@@ -146,6 +154,9 @@ class FlashRomActivity : FlasherBase() {
         ghSoft = RomColor.SUB,
         ghIcon = RomColor.PEACH
     )
+
+    /** Animasi tombol JALANKAN dan garis tepi. Dihentikan saat layar ditutup. */
+    private val romAnimators = ArrayList<Animator>()
 
     private fun pal(): Palette = romPalette
 
@@ -439,6 +450,8 @@ class FlashRomActivity : FlasherBase() {
 
     override fun onDestroy() {
         closing = true
+        romAnimators.forEach { it.cancel() }
+        romAnimators.clear()
         super.onDestroy()
     }
 
@@ -517,7 +530,7 @@ class FlashRomActivity : FlasherBase() {
 
     private fun setRunEnabled(on: Boolean) {
         runBtn.isEnabled = on
-        runBtn.alpha = if (on) 1f else 0.4f
+        runFrame.alpha = if (on) 1f else 0.4f
     }
 
     private fun setCheckProgress(percent: Int) {
@@ -783,6 +796,7 @@ class FlashRomActivity : FlasherBase() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(8))
+            clipChildren = false
         }
 
         // Baris atas: Kembali di kiri, tanda MODE UJI dan tombol pengaturan di kanan.
@@ -989,13 +1003,32 @@ class FlashRomActivity : FlasherBase() {
         content.addView(formFrame)
 
         // Tombol JALANKAN: pil oranye dengan kilau tipis di atas
-        runBtn = Button(this).apply {
-            text = tr("JALANKAN", "RUN")
-            setAllCaps(false)
-            textSize = 16f
-            typeface = Fonts.bold
-            letterSpacing = 0.1f
-            setTextColor(RomColor.INK)
+        // Tombol JALANKAN: cahaya oranye yang membesar pelan dan kilau putih yang berjalan, sama dengan CEK FASTBOOT di beranda
+        runFrame = FrameLayout(this).apply {
+            clipChildren = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+        }
+        val halo = View(this).apply {
+            background = rounded(Color.argb(72, 255, 105, 0), 999, null)
+        }
+        runFrame.addView(halo, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(52)))
+        romAnimators += ObjectAnimator.ofPropertyValuesHolder(
+            halo,
+            PropertyValuesHolder.ofFloat("scaleX", 1f, 1.08f),
+            PropertyValuesHolder.ofFloat("scaleY", 1f, 1.3f),
+            PropertyValuesHolder.ofFloat("alpha", 0.9f, 0f)
+        ).apply {
+            duration = 2800L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.RESTART
+            start()
+        }
+
+        // Isi tombol: gradasi oranye dengan kilau tipis di atas, dipotong bentuk pil
+        val cta = FrameLayout(this).apply {
             background = LayerDrawable(arrayOf<Drawable>(
                 GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
@@ -1006,16 +1039,45 @@ class FlashRomActivity : FlasherBase() {
                     intArrayOf(Color.parseColor("#47FFFFFF"), Color.parseColor("#00FFFFFF"))
                 ).apply { cornerRadius = dp(26).toFloat() }
             ))
+            clipToOutline = true
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+        }
+        val sheen = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(97, 255, 255, 255), Color.argb(0, 255, 255, 255))
+            )
+            layoutParams = FrameLayout.LayoutParams(dp(120), FrameLayout.LayoutParams.MATCH_PARENT)
+        }
+        cta.addView(sheen)
+        runBtn = Button(this).apply {
+            text = tr("JALANKAN", "RUN")
+            setAllCaps(false)
+            textSize = 16f
+            typeface = Fonts.bold
+            letterSpacing = 0.1f
+            setTextColor(RomColor.INK)
+            // Efek tekan tetap ada, tanpa latar sendiri agar kilau dan gradasi terlihat
+            background = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, null)
             stateListAnimator = null
-            minimumHeight = dp(52)
             setPadding(dp(12), dp(8), dp(12), dp(8))
             setOnClickListener { onRunRom() }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(14) }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
         }
-        content.addView(runBtn)
+        cta.addView(runBtn)
+        runFrame.addView(cta, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(52)))
+        // Kilau berjalan setelah lebar tombol diketahui, sama seperti di beranda
+        cta.post {
+            romAnimators += ObjectAnimator.ofFloat(sheen, "translationX", -dp(120).toFloat(), cta.width.toFloat()).apply {
+                duration = 3200L
+                repeatCount = ValueAnimator.INFINITE
+                start()
+            }
+        }
+        content.addView(runFrame)
         setRunEnabled(false)
 
         setContentView(romPage(ScrollView(this).apply { addView(content) }))
