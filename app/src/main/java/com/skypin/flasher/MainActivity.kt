@@ -28,6 +28,7 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -644,13 +645,6 @@ class MainActivity : FlasherBase() {
             background = beamDrawable
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         })
-        homeAnimators += ValueAnimator.ofFloat(0f, 360f).apply {
-            duration = 4000L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener { beamDrawable.setAngle(it.animatedValue as Float) }
-            start()
-        }
         homeAnimators += ValueAnimator.ofInt(110, 255).apply {
             duration = 1800L
             repeatCount = ValueAnimator.INFINITE
@@ -892,6 +886,8 @@ private val BEAM_OFF: Int = Color.argb(0, 255, 105, 0)
 private val BEAM_TAIL: Int = Color.argb(150, 255, 105, 0)
 private val BEAM_HEAD: Int = Color.argb(255, 255, 236, 214)
 private val BEAM_HEAD_OFF: Int = Color.argb(0, 255, 236, 214)
+// Satu putaran cahaya: 4 detik, sama seperti mockup Opsi 1
+private const val BEAM_PERIOD_MS = 4000L
 
 /**
  * Cahaya yang berjalan mengelilingi garis tepi kartu. Warnanya diputar mengelilingi pusat,
@@ -909,7 +905,8 @@ private class BorderBeamDrawable(
     private val glowRadius = radius + lineWidth / 2f - glowWidth / 2f
     private val matrix = Matrix()
     private var sweep: SweepGradient? = null
-    private var angle = 0f
+    // Waktu mulai putaran. Sudut dihitung dari waktu nyata, jadi tidak ikut skala animasi di pengaturan HP
+    private val startMs = SystemClock.uptimeMillis()
 
     // Garis inti yang terang
     private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -922,11 +919,6 @@ private class BorderBeamDrawable(
         strokeWidth = glowWidth
         maskFilter = BlurMaskFilter(glowBlur, BlurMaskFilter.Blur.NORMAL)
         alpha = 140
-    }
-
-    fun setAngle(degrees: Float) {
-        angle = degrees
-        invalidateSelf()
     }
 
     override fun onBoundsChange(bounds: Rect) {
@@ -950,11 +942,16 @@ private class BorderBeamDrawable(
 
     override fun draw(canvas: Canvas) {
         val s = sweep ?: return
+        // Sudut dihitung dari waktu nyata: satu putaran = BEAM_PERIOD_MS, jadi tidak ikut skala animasi HP
+        val elapsed = (SystemClock.uptimeMillis() - startMs) % BEAM_PERIOD_MS
+        val angle = elapsed * 360f / BEAM_PERIOD_MS
         // Mulai dari atas (jam 12) seperti mockup; SweepGradient mulai dari kanan (jam 3), jadi diputar -90 derajat
         matrix.setRotate(angle - 90f, bounds.exactCenterX(), bounds.exactCenterY())
         s.setLocalMatrix(matrix)
         canvas.drawRoundRect(glowRect, glowRadius, glowRadius, glowPaint)
         canvas.drawRoundRect(rect, radius, radius, corePaint)
+        // Minta gambar berikutnya, supaya garis terus berputar
+        invalidateSelf()
     }
 
     override fun setAlpha(alpha: Int) {
