@@ -26,6 +26,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -119,7 +120,7 @@ class FlashRomActivity : FlasherBase() {
         refreshUjiLabel()
     }
 
-    /** Tulisan MODE UJI di samping tombol pojok kanan atas selalu tampil. Status on/off ada di popup pengaturan. */
+    /** Tulisan MODE UJI di samping tombol pojok kanan atas selalu tampil. Status on/off ada di layar MODE UJI. */
     private fun refreshUjiLabel() {
         ujiLabel.visibility = View.VISIBLE
     }
@@ -267,89 +268,238 @@ class FlashRomActivity : FlasherBase() {
             ).apply { topMargin = dp(topDp) }
         }
 
+    // ---------- Layar MODE UJI: layar penuh, dibuka dari tombol pengaturan ----------
+
+    /** Satu pilihan di layar MODE UJI. Warnanya diganti saat pilihan berubah, tanpa membuat ulang barisnya. */
+    private class ModeChoice(
+        val on: Boolean,
+        val row: LinearLayout,
+        val tile: TextView,
+        val desc: TextView,
+        val dot: FrameLayout,
+        val check: View
+    )
+
+    /** Layar MODE UJI yang sedang tampil. Null jika layar tertutup. */
+    private var modeUjiScreen: View? = null
+
     /**
-     * Popup kecil di bawah tombol pengaturan: saklar Mode uji dan penjelasannya.
-     * Mode uji hanya berubah saat pengguna mengetuk saklar ini. Aplikasi tidak pernah mengubahnya sendiri.
+     * Menampilkan layar MODE UJI di atas halaman ROM. Pilihan yang tampil mengikuti pengaturan yang tersimpan.
+     * Mode uji hanya berubah saat pengguna mengetuk salah satu pilihan. Aplikasi tidak pernah mengubahnya sendiri.
      */
-    private fun showUjiPopup() {
-        val content = LinearLayout(this).apply {
+    private fun showModeUjiScreen() {
+        if (modeUjiScreen != null) return
+        val screen = buildModeUjiScreen()
+        modeUjiScreen = screen
+        addContentView(
+            screen,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        screen.requestApplyInsets()
+    }
+
+    /** Menutup layar MODE UJI dan kembali ke halaman ROM di bawahnya. */
+    private fun hideModeUjiScreen() {
+        val screen = modeUjiScreen ?: return
+        (screen.parent as? ViewGroup)?.removeView(screen)
+        modeUjiScreen = null
+    }
+
+    /** Tombol kembali HP menutup layar MODE UJI lebih dulu. Halaman ROM hanya ditutup jika layar itu sudah tertutup. */
+    override fun onBackPressed() {
+        if (modeUjiScreen != null) hideModeUjiScreen() else super.onBackPressed()
+    }
+
+    /**
+     * Isi layar MODE UJI: judul di tengah, kartu dengan pilihan AKTIF dan NONAKTIF, lalu tombol Kembali di bawah kartu.
+     * Semua dipusatkan dan latarnya sama dengan halaman ROM.
+     */
+    private fun buildModeUjiScreen(): LinearLayout {
+        val current = FlashSettings.dryRun(this)
+        val choices = ArrayList<ModeChoice>()
+
+        // Ketuk pilihan: nilai disimpan seperti saklar lama. Saat proses berjalan, pilihan tidak berubah.
+        fun pick(on: Boolean) {
+            if (busy) {
+                log(tr("Tunggu proses berjalan selesai dulu.", "Wait for the running task to finish."))
+                return
+            }
+            FlashSettings.setDryRun(this@FlashRomActivity, on)
+            choices.forEach { paintModeChoice(it, selected = it.on == on) }
+            refreshUjiLabel()
+        }
+
+        val rowOn = modeChoiceRow(
+            on = true,
+            title = tr("AKTIF", "ACTIVE"),
+            desc = tr(
+                "Hanya memeriksa dan menulis langkah di log. Tidak ada data yang dikirim ke hp target.",
+                "Only checks and writes the steps to the log. No data is sent to the target phone."
+            )
+        )
+        val rowOff = modeChoiceRow(
+            on = false,
+            title = tr("NONAKTIF", "INACTIVE"),
+            desc = tr(
+                "Flash sungguhan, semua data akan dikirim ke hp target.",
+                "Real flash. All data will be sent to the target phone."
+            )
+        )
+        rowOn.row.setOnClickListener { pick(true) }
+        rowOff.row.setOnClickListener { pick(false) }
+        choices.add(rowOn)
+        choices.add(rowOff)
+        choices.forEach { paintModeChoice(it, selected = it.on == current) }
+
+        // Judul memakai kapsul yang sama dengan tombol Kembali. Baris judul 30 dp, kapsul 34 dp dipusatkan di dalamnya.
+        val heading = textLine(tr("MODE UJI", "TEST MODE"), 22f, medium = true).apply { romGradientText(this) }
+        val headPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = romRowBg(12, RomColor.BACK_BORDER)
+            setPadding(dp(16), 0, dp(16), 0)
+            addView(heading)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34))
+        }
+        val headRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            clipChildren = false
+            addView(headPill)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30))
+        }
+
+        // Kartu pilihan: keterangan kecil, lalu dua baris pilihan. Garis tepinya berjalan seperti kartu di menu awal.
+        val captionView = romCaption(tr("Pilih mode, sebelum menjalankan.", "Choose a mode before running."))
+        val cardBody = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
             background = romCard(24, ring = true)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            addView(captionView)
+            addView(rowOn.row)
+            addView(rowOff.row)
+        }
+        val cardFrame = FrameLayout(this).apply {
+            addView(
+                cardBody,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            )
+            addView(romBeam(24))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(316)).apply {
+                topMargin = dp(16)
+            }
+        }
+
+        // Tombol Kembali di bawah kartu, di tengah. Menutup layar MODE UJI.
+        val backBtn = romBackButton { hideModeUjiScreen() }.apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)).apply {
+                topMargin = dp(16)
+            }
+        }
+        // Ruang kosong di atas kelompok ini, sama seperti di mockup
+        val topSpace = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52))
+        }
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = romBackground()
+            // Latar ikut masuk ke area bar status HP, isi tetap di bawahnya
+            isClickable = true
+            setPadding(dp(16), dp(16), dp(16), dp(40))
+            setOnApplyWindowInsetsListener { v, insets ->
+                v.setPadding(dp(16), insets.systemWindowInsetTop + dp(16), dp(16), dp(40))
+                insets
+            }
+            addView(topSpace)
+            addView(headRow)
+            addView(cardFrame)
+            addView(backBtn)
+        }
+    }
+
+    /** Satu baris pilihan: ubin ON atau OFF di kiri, judul dan keterangan di tengah, titik centang di kanan. */
+    private fun modeChoiceRow(on: Boolean, title: String, desc: String): ModeChoice {
+        val tile = textLine(if (on) "ON" else "OFF", 20f, medium = true).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = 0.025f
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(10) }
+        }
+        val titleView = textLine(title, 15f, medium = true, color = RomColor.TEXT).apply {
+            typeface = Fonts.bold
+            letterSpacing = 0.033f
+        }
+        val descView = textLine(desc, 12f, color = RomColor.MUTED, mono = true).apply {
+            setPadding(0, dp(4), 0, 0)
+        }
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(10)
+            }
+            addView(titleView)
+            addView(descView)
+        }
+        // Tanda centang hanya tampil di baris yang sedang dipilih
+        val checkIcon = PathIcon(this, RomColor.INK, 3f) { checkPath(it) }
+        val dot = FrameLayout(this).apply {
+            addView(checkIcon, FrameLayout.LayoutParams(dp(13), dp(13), Gravity.CENTER))
         }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             isClickable = true
             isFocusable = true
-        }
-        row.addView(
-            FrameLayout(this).apply {
-                background = romOrangeTile(12)
-                addView(
-                    PathIcon(this@FlashRomActivity, RomColor.INK, 2f) { gearPath(it) },
-                    FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
-                )
-            },
-            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) }
-        )
-        val textCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        textCol.addView(textLine(tr("Mode uji", "Test mode"), 15f, medium = true, color = RomColor.TEXT))
-        val state = textLine("", 12f, medium = true).apply {
-            setPadding(dp(10), dp(2), dp(10), dp(2))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(4) }
-        }
-        textCol.addView(state)
-        row.addView(textCol)
-        val toggle = NeonToggle(this).apply {
-            isChecked = FlashSettings.dryRun(this@FlashRomActivity)
-            // Klik ditangani oleh baris, supaya nilai selalu disimpan
-            isClickable = false
-        }
-        row.addView(toggle)
-        fun showState(on: Boolean) {
-            state.text = if (on) tr("aktif", "on") else tr("nonaktif", "off")
-            state.setTextColor(if (on) RomColor.PEACH else RomColor.WARN)
-            state.background = GradientDrawable().apply {
-                setColor(if (on) Color.parseColor("#24FF6900") else RomColor.WARN_SOFT)
-                cornerRadius = dp(999).toFloat()
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(120)).apply {
+                topMargin = dp(10)
             }
+            addView(tile)
+            addView(textCol)
+            addView(dot, LinearLayout.LayoutParams(dp(26), dp(26)))
         }
-        showState(toggle.isChecked)
-        row.setOnClickListener {
-            if (busy) {
-                log(tr("Tunggu proses berjalan selesai dulu.", "Wait for the running task to finish."))
-                return@setOnClickListener
-            }
-            val on = !toggle.isChecked
-            toggle.isChecked = on
-            FlashSettings.setDryRun(this@FlashRomActivity, on)
-            showState(on)
-            refreshUjiLabel()
-        }
-        content.addView(row)
-        content.addView(romNote(
-            tr("aktif: JALANKAN hanya memeriksa dan menulis langkah di log. tidak ada data yang dikirim ke hp target.",
-                "on: RUN only checks and writes the steps to the log. no data is sent to the target phone."),
-            RomColor.SEC, Color.parseColor("#0AFFFFFF"), RomColor.DIVIDER, 12
-        ))
-        content.addView(romNote(
-            tr("nonaktif: flash sungguhan. semua data di hp target dihapus.",
-                "off: real flash. all data on the target phone is erased."),
-            RomColor.WARN, RomColor.WARN_SOFT, null, 8
-        ))
+        return ModeChoice(on, row, tile, descView, dot, checkIcon)
+    }
 
-        val popup = PopupWindow(content, dp(290), LinearLayout.LayoutParams.WRAP_CONTENT, true)
-        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        popup.isOutsideTouchable = true
-        popup.elevation = dp(8).toFloat()
-        popup.showAsDropDown(gearBtn, 0, dp(6), Gravity.END)
+    /** Warna satu baris: yang dipilih memakai oranye, yang tidak dipilih abu-abu gelap. */
+    private fun paintModeChoice(c: ModeChoice, selected: Boolean) {
+        val rowColors = if (selected) {
+            intArrayOf(RomColor.SUB, RomColor.SUB_END)
+        } else {
+            intArrayOf(Color.parseColor("#333740"), Color.parseColor("#2B2F37"))
+        }
+        c.row.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, rowColors).apply {
+            cornerRadius = dp(20).toFloat()
+            setStroke(dp(1), if (selected) Color.parseColor("#80FFB36B") else RomColor.LINE_SOFT)
+        }
+        c.tile.background = if (selected) {
+            GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(RomColor.ORANGE, RomColor.PEACH)).apply {
+                cornerRadius = dp(18).toFloat()
+            }
+        } else {
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#4B5361"), Color.parseColor("#2A303B"))
+            ).apply {
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#14FFFFFF"))
+            }
+        }
+        c.tile.setTextColor(if (selected) Color.WHITE else Color.parseColor("#9AA3B2"))
+        c.desc.setTextColor(if (selected) RomColor.SEC else RomColor.MUTED)
+        c.dot.background = if (selected) {
+            GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(RomColor.ORANGE, RomColor.PEACH)).apply {
+                shape = GradientDrawable.OVAL
+            }
+        } else {
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                // Garis lingkaran 1,5 dp, dihitung ke piksel layar
+                setStroke(Math.round(resources.displayMetrics.density * 1.5f), RomColor.MUTED)
+            }
+        }
+        c.check.visibility = if (selected) View.VISIBLE else View.GONE
     }
 
     /**
@@ -800,7 +950,7 @@ class FlashRomActivity : FlasherBase() {
             background = romTile(12, RomColor.RING_BORDER, RomColor.GLOW_TILE)
             isClickable = true
             isFocusable = true
-            setOnClickListener { showUjiPopup() }
+            setOnClickListener { showModeUjiScreen() }
             addView(
                 PathIcon(this@FlashRomActivity, RomColor.PEACH, 2f) { gearPath(it) },
                 FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
@@ -1374,64 +1524,4 @@ private fun folderPath(s: Float): Path = Path().apply {
     lineTo(5f * s, 18f * s)
     quadTo(3f * s, 18f * s, 3f * s, 16f * s)
     close()
-}
-
-/** Saklar Mode uji yang digambar sendiri: jalur pill, bulatan selalu bulat sempurna. */
-class NeonToggle(context: Context) : View(context) {
-
-    var isChecked: Boolean = true
-        set(value) {
-            field = value
-            invalidate()
-        }
-
-    private val density = context.resources.displayMetrics.density
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeWidth = 2f * density
-    }
-
-    init {
-        isClickable = true
-        setOnClickListener { isChecked = !isChecked }
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension((52 * density).toInt(), (28 * density).toInt())
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val r = h / 2f
-        val cy = h / 2f
-        val pad = 3f * density
-        val knobR = r - pad
-        val gradient = intArrayOf(RomColor.ORANGE, RomColor.PEACH)
-
-        paint.shader = LinearGradient(0f, 0f, w, 0f, gradient, null, Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(0f, 0f, w, h, r, r, paint)
-        paint.shader = null
-
-        if (isChecked) {
-            paint.color = Color.WHITE
-            val cx = w - pad - knobR
-            canvas.drawCircle(cx, cy, knobR, paint)
-            checkPaint.color = pal().onAccent
-            val check = Path().apply {
-                moveTo(cx - knobR * 0.35f, cy)
-                lineTo(cx - knobR * 0.05f, cy + knobR * 0.3f)
-                lineTo(cx + knobR * 0.4f, cy - knobR * 0.35f)
-            }
-            canvas.drawPath(check, checkPaint)
-        } else {
-            val ring = 1.5f * density
-            paint.color = pal().card
-            canvas.drawRoundRect(ring, ring, w - ring, h - ring, r - ring, r - ring, paint)
-            paint.color = pal().muted
-            canvas.drawCircle(pad + knobR, cy, knobR, paint)
-        }
-    }
 }
