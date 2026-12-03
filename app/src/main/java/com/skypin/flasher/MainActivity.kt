@@ -5,6 +5,7 @@ import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -29,7 +30,9 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.LinearInterpolator
+import android.view.animation.PathInterpolator
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -54,6 +57,14 @@ class MainActivity : FlasherBase() {
     private lateinit var infoSerial: TextView
     private lateinit var infoUnlock: TextView
     private lateinit var lockNote: TextView
+    /** Kartu perangkat dan baris kodenya, dipakai saat animasi kartu. */
+    private lateinit var card: LinearLayout
+    private lateinit var codeRow: LinearLayout
+    private lateinit var codeBar: AccentBar
+    /** Keadaan kartu yang sudah tampil: null = belum pernah, true = ada perangkat, false = belum ada. */
+    private var cardHasDevice: Boolean? = null
+    /** Benar selama tulisan nama sedang meluncur, supaya posisinya tidak ditimpa saat tata letak ulang. */
+    private var nameMoving = false
 
     /** Animasi yang berjalan terus. Semuanya dihentikan saat layar ditutup. */
     private val homeAnimators = ArrayList<Animator>()
@@ -104,6 +115,57 @@ class MainActivity : FlasherBase() {
         infoUnlock.text = unlockText()
         // Menu selalu bisa dibuka. Catatan ini hanya pengingat sampai perangkat dicek.
         lockNote.visibility = if (ok) View.GONE else View.VISIBLE
+        applyCardState(ok)
+    }
+
+    /**
+     * Keadaan kartu saat ada atau belum ada perangkat. Belum ada perangkat: nama berada di tengah kartu, dan garis serta kode disembunyikan.
+     * Perangkat terdeteksi: nama meluncur ke atas, dan garis serta kode muncul pelan. Saat perangkat hilang, kebalikannya.
+     */
+    private fun applyCardState(hasDevice: Boolean) {
+        val previous = cardHasDevice
+        cardHasDevice = hasDevice
+        codeRow.importantForAccessibility = if (hasDevice) {
+            View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        } else {
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        // Tampilan pertama, atau kartu belum diukur: langsung dipasang tanpa animasi. Posisi nama dipasang saat kartu selesai diukur.
+        if (previous == null || card.height == 0) {
+            codeRow.alpha = if (hasDevice) 1f else 0f
+            return
+        }
+        if (previous == hasDevice) return
+        nameMoving = true
+        infoName.animate()
+            .translationY(nameShiftFor(hasDevice))
+            .setDuration(500L)
+            .setInterpolator(PathInterpolator(0.22f, 0.8f, 0.25f, 1f))
+            .withEndAction { nameMoving = false }
+            .start()
+        codeRow.animate()
+            .alpha(if (hasDevice) 1f else 0f)
+            .setDuration(500L)
+            .setInterpolator(AccelerateDecelerateInterpolator())
+            .start()
+    }
+
+    /**
+     * Posisi vertikal tulisan nama (translationY). Saat belum ada perangkat, tinggi hurufnya, dari garis dasar sampai atas huruf l,
+     * diletakkan di tengah kartu. Saat ada perangkat, nama kembali ke posisi semula.
+     */
+    private fun nameShiftFor(hasDevice: Boolean): Float {
+        if (hasDevice) return 0f
+        val baseline = (infoName.top + infoName.baseline).toFloat()
+        val letterHeight = LogoMarkView.letterTopPx(infoName.paint)
+        return card.height / 2f + letterHeight / 2f - baseline
+    }
+
+    /** Garis oranye: atasnya sejajar dengan atas huruf l pada codename, bawahnya sejajar dengan garis dasar serial. */
+    private fun alignAccentBar() {
+        val top = infoCodename.baseline - LogoMarkView.letterTopPx(infoCodename.paint)
+        val bottom = (infoSerial.top + infoSerial.baseline).toFloat()
+        codeBar.setSpan(top, bottom)
     }
 
     private fun unlockText(): String = when {
@@ -474,7 +536,7 @@ class MainActivity : FlasherBase() {
 
         // Kartu perangkat: tepi oranye, cahaya di pojok kiri atas, dan cahaya yang berjalan mengikuti garis tepi
         val cardFrame = FrameLayout(this).apply { layoutParams = lp(top = 16) }
-        val card = LinearLayout(this).apply {
+        card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = orangeCardBackground()
             setPadding(dp(20), dp(20), dp(20), dp(18))
@@ -515,18 +577,17 @@ class MainActivity : FlasherBase() {
         }
         card.addView(infoName)
         // Baris kode: garis oranye di kiri, lalu codename dan serial (usulan 2 di mockup).
-        val codeRow = LinearLayout(this).apply {
+        codeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(11)
             }
         }
-        codeRow.addView(View(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(HOME_ORANGE, HOME_PEACH)).apply {
-                cornerRadius = dp(2).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(3), dp(36))
-        })
+        // Garis oranye mengikuti tinggi tulisan codename dan serial (lihat alignAccentBar)
+        codeBar = AccentBar(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(3), LinearLayout.LayoutParams.MATCH_PARENT)
+        }
+        codeRow.addView(codeBar)
         val codeText = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -544,6 +605,9 @@ class MainActivity : FlasherBase() {
             }
         }
         codeText.addView(infoSerial)
+        // Garis oranye ikut diukur ulang setiap codename atau serial selesai diatur ulang
+        infoCodename.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> alignAccentBar() }
+        infoSerial.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> alignAccentBar() }
         codeRow.addView(codeText)
         card.addView(codeRow)
 
@@ -565,6 +629,10 @@ class MainActivity : FlasherBase() {
         infoUnlock = textLine("", 13f, medium = true, color = Color.WHITE)
         bootRow.addView(infoUnlock)
         card.addView(bootRow)
+        // Posisi nama dihitung ulang setiap kartu selesai diatur ulang, kecuali saat nama sedang meluncur
+        card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (!nameMoving) infoName.translationY = nameShiftFor(cardHasDevice == true)
+        }
         cardFrame.addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
 
         // Cahaya yang berjalan mengelilingi garis tepi kartu, mengikuti sudut membulatnya.
@@ -787,6 +855,34 @@ private class BoltDrawable(boltColor: Int) : Drawable() {
     }
 
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+/**
+ * Garis oranye tipis di kiri kode perangkat. Atas dan bawahnya diatur dari luar (dalam piksel dari atas tampilan),
+ * supaya pas dengan tinggi tulisan di sebelahnya. Mengatur garis hanya menggambar ulang, tanpa tata letak ulang.
+ */
+private class AccentBar(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+    private var spanTop = 0f
+    private var spanBottom = 0f
+
+    fun setSpan(newTop: Float, newBottom: Float) {
+        if (newTop == spanTop && newBottom == spanBottom) return
+        spanTop = newTop
+        spanBottom = newBottom
+        // Gradasi dari atas ke bawah garis, oranye ke peach
+        paint.shader = LinearGradient(0f, newTop, 0f, newBottom, HOME_ORANGE, HOME_PEACH, Shader.TileMode.CLAMP)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (spanBottom <= spanTop) return
+        rect.set(0f, spanTop, width.toFloat(), spanBottom)
+        // Ujung garis membulat, jari-jarinya setengah lebar garis
+        val radius = width / 2f
+        canvas.drawRoundRect(rect, radius, radius, paint)
+    }
 }
 
 // Warna cahaya yang berjalan di garis tepi kartu perangkat
