@@ -318,7 +318,10 @@ class MainActivity : FlasherBase() {
                 setStroke(dp(1), Color.argb(23, 255, 255, 255))
             }
             elevation = dp(4).toFloat()
-            foreground = RippleDrawable(ColorStateList.valueOf(Color.argb(46, 255, 105, 0)), null, null)
+            // Sorot tekan putih tipis, dipotong mengikuti sudut kartu 20 dp (cara yang sama dengan tombol CEK FASTBOOT)
+            clipToOutline = true
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            foreground = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, null)
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
