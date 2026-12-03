@@ -651,20 +651,9 @@ class MainActivity : FlasherBase() {
         }
         root.addView(cardFrame)
 
-        // Tombol CEK FASTBOOT: cahaya oranye yang membesar pelan, dan kilau putih yang berjalan di dalamnya
+        // Tombol CEK FASTBOOT: kilau putih yang berjalan di dalam tombol
         val ctaFrame = FrameLayout(this).apply {
-            clipChildren = false
             layoutParams = lp(top = 16)
-        }
-        val halo = View(this).apply {
-            background = rounded(Color.argb(72, 255, 105, 0), 999, null)
-        }
-        ctaFrame.addView(halo, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(58)))
-        // Cahaya oranye: 2,8 detik per denyut, geraknya rata
-        animateByRealTime(halo, 2800L) { p ->
-            halo.scaleX = 1f + 0.08f * p
-            halo.scaleY = 1f + 0.3f * p
-            halo.alpha = 0.9f * (1f - p)
         }
 
         val cta = FrameLayout(this).apply {
@@ -694,16 +683,20 @@ class MainActivity : FlasherBase() {
             gravity = Gravity.CENTER
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         }
-        ctaRow.addView(View(this).apply {
+        val ctaIcon = View(this).apply {
             background = BoltDrawable(HOME_INK)
             layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply {
                 marginEnd = dp(10)
             }
-        })
-        ctaRow.addView(textLine(tr("CEK FASTBOOT", "CHECK FASTBOOT DEVICE"), 17f, color = HOME_INK).apply {
+        }
+        ctaRow.addView(ctaIcon)
+        val ctaText = textLine(tr("CEK FASTBOOT", "CHECK FASTBOOT DEVICE"), 17f, color = HOME_INK).apply {
             typeface = Fonts.bold
             letterSpacing = 0.07f
-        })
+        }
+        ctaRow.addView(ctaText)
+        // Huruf kapital berada sedikit di bawah tengah kotak tulisan Android, jadi logo diturunkan 0,036 kali ukuran huruf
+        ctaIcon.translationY = ctaText.textSize * 0.036f
         cta.addView(ctaRow)
         ctaFrame.addView(cta, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(58)))
         // Kilau putih: 3,2 detik per lewatan, kecepatannya tetap dari ujung ke ujung

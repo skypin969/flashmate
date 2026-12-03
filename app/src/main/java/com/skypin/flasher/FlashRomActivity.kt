@@ -998,24 +998,12 @@ class FlashRomActivity : FlasherBase() {
         formFrame.addView(romBeam(24))
         content.addView(formFrame)
 
-        // Tombol JALANKAN: pil oranye dengan kilau tipis di atas
-        // Tombol JALANKAN: cahaya oranye yang membesar pelan dan kilau putih yang berjalan, sama dengan CEK FASTBOOT di beranda
+        // Tombol JALANKAN: gradasi oranye dengan kilau putih yang berjalan, sama dengan CEK FASTBOOT di beranda
         runFrame = FrameLayout(this).apply {
-            clipChildren = false
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(14) }
-        }
-        val halo = View(this).apply {
-            background = rounded(Color.argb(72, 255, 105, 0), 999, null)
-        }
-        runFrame.addView(halo, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(52)))
-        // Cahaya oranye: 2,8 detik per denyut, geraknya rata
-        animateByRealTime(halo, 2800L) { p ->
-            halo.scaleX = 1f + 0.08f * p
-            halo.scaleY = 1f + 0.3f * p
-            halo.alpha = 0.9f * (1f - p)
         }
 
         // Isi tombol: gradasi oranye dengan kilau tipis di atas, dipotong bentuk pil
@@ -1050,6 +1038,12 @@ class FlashRomActivity : FlasherBase() {
             typeface = Fonts.bold
             letterSpacing = 0.1f
             setTextColor(RomColor.INK)
+            // Ikon chip di kiri tulisan, berjarak 10 dp. Ikonnya diturunkan 0,036 kali ukuran huruf
+            // supaya pusatnya sama dengan tinggi huruf kapital
+            setCompoundDrawablesRelativeWithIntrinsicBounds(
+                RomChipDrawable(RomColor.INK, dp(16), textSize * 0.036f), null, null, null
+            )
+            compoundDrawablePadding = dp(10)
             // Efek tekan tetap ada, tanpa latar sendiri agar kilau dan gradasi terlihat
             background = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, null)
             stateListAnimator = null
@@ -1090,6 +1084,73 @@ private fun animateByRealTime(view: View, periodMs: Long, onFrame: (Float) -> Un
             view.postOnAnimation(this)
         }
     })
+}
+
+/**
+ * Ikon chip untuk tombol JALANKAN: kotak dengan kaki di empat sisi dan panah turun di tengah.
+ * Digambar dalam kotak 24 satuan (sama seperti ikon yang sudah disetujui), lalu diperkecil ke sizePx.
+ * Ikon digeser turun sejauh shiftPx supaya pusatnya sama dengan tinggi huruf kapital.
+ */
+private class RomChipDrawable(
+    private val inkColor: Int,
+    private val sizePx: Int,
+    private val shiftPx: Float
+) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = inkColor
+        style = Paint.Style.STROKE
+        strokeWidth = 2.4f
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    /** Kaki-kaki chip, dalam satuan kotak 24. */
+    private val legs = Path().apply {
+        moveTo(9f, 2f); lineTo(9f, 6f)
+        moveTo(15f, 2f); lineTo(15f, 6f)
+        moveTo(9f, 18f); lineTo(9f, 22f)
+        moveTo(15f, 18f); lineTo(15f, 22f)
+        moveTo(2f, 9f); lineTo(6f, 9f)
+        moveTo(2f, 15f); lineTo(6f, 15f)
+        moveTo(18f, 9f); lineTo(22f, 9f)
+        moveTo(18f, 15f); lineTo(22f, 15f)
+    }
+
+    /** Batang dan ujung panah ke bawah, dalam satuan kotak 24. */
+    private val arrow = Path().apply {
+        moveTo(12f, 9f); lineTo(12f, 14.5f)
+        moveTo(9.5f, 12.5f); lineTo(12f, 15f); lineTo(14.5f, 12.5f)
+    }
+
+    // Tinggi ditambah dua kali geseran, supaya ikon bisa digeser tanpa mengubah tinggi tombol
+    override fun getIntrinsicWidth(): Int = sizePx
+
+    override fun getIntrinsicHeight(): Int = sizePx + Math.round(2f * shiftPx)
+
+    override fun draw(canvas: Canvas) {
+        val r = bounds
+        val s = sizePx / 24f
+        // Pusat ikon sama dengan pusat kotak, lalu digeser ke bawah
+        val left = r.left + (r.width() - sizePx) / 2f
+        val top = r.top + (r.height() - sizePx) / 2f + shiftPx
+        canvas.save()
+        canvas.translate(left, top)
+        canvas.scale(s, s)
+        canvas.drawRoundRect(6f, 6f, 18f, 18f, 2.5f, 2.5f, paint)
+        canvas.drawPath(legs, paint)
+        canvas.drawPath(arrow, paint)
+        canvas.restore()
+    }
+
+    override fun setAlpha(alpha: Int) {
+        paint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        paint.colorFilter = colorFilter
+    }
+
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
 /**
