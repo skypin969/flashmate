@@ -1,8 +1,6 @@
 package com.skypin.flasher
 
 import android.animation.Animator
-import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -662,16 +660,11 @@ class MainActivity : FlasherBase() {
             background = rounded(Color.argb(72, 255, 105, 0), 999, null)
         }
         ctaFrame.addView(halo, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(58)))
-        homeAnimators += ObjectAnimator.ofPropertyValuesHolder(
-            halo,
-            PropertyValuesHolder.ofFloat("scaleX", 1f, 1.08f),
-            PropertyValuesHolder.ofFloat("scaleY", 1f, 1.3f),
-            PropertyValuesHolder.ofFloat("alpha", 0.9f, 0f)
-        ).apply {
-            duration = 2800L
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.RESTART
-            start()
+        // Cahaya oranye: 2,8 detik per denyut, geraknya rata
+        animateByRealTime(halo, 2800L) { p ->
+            halo.scaleX = 1f + 0.08f * p
+            halo.scaleY = 1f + 0.3f * p
+            halo.alpha = 0.9f * (1f - p)
         }
 
         val cta = FrameLayout(this).apply {
@@ -692,6 +685,8 @@ class MainActivity : FlasherBase() {
                 intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(97, 255, 255, 255), Color.argb(0, 255, 255, 255))
             )
             layoutParams = FrameLayout.LayoutParams(dp(120), FrameLayout.LayoutParams.MATCH_PARENT)
+            // Mulai dari luar kiri tombol, supaya tidak terlihat sekilas sebelum animasi jalan
+            translationX = -dp(120).toFloat()
         }
         cta.addView(sheen)
         val ctaRow = LinearLayout(this).apply {
@@ -711,11 +706,10 @@ class MainActivity : FlasherBase() {
         })
         cta.addView(ctaRow)
         ctaFrame.addView(cta, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(58)))
+        // Kilau putih: 3,2 detik per lewatan, kecepatannya tetap dari ujung ke ujung
         cta.post {
-            homeAnimators += ObjectAnimator.ofFloat(sheen, "translationX", -dp(120).toFloat(), cta.width.toFloat()).apply {
-                duration = 3200L
-                repeatCount = ValueAnimator.INFINITE
-                start()
+            animateByRealTime(sheen, 3200L) { p ->
+                sheen.translationX = -dp(120).toFloat() + (cta.width + dp(120)).toFloat() * p
             }
         }
         root.addView(ctaFrame)
@@ -878,6 +872,22 @@ private class AccentBar(context: Context) : View(context) {
         val radius = width / 2f
         canvas.drawRoundRect(rect, radius, radius, paint)
     }
+}
+
+/**
+ * Menggerakkan tampilan sesuai waktu nyata, sehingga geraknya rata dan tidak ikut skala animasi di pengaturan HP.
+ * onFrame menerima posisi 0 sampai 1 dalam satu periode. Gerakan berhenti sendiri saat tampilan lepas dari layar.
+ */
+private fun animateByRealTime(view: View, periodMs: Long, onFrame: (Float) -> Unit) {
+    val startMs = SystemClock.uptimeMillis()
+    view.postOnAnimation(object : Runnable {
+        override fun run() {
+            if (!view.isAttachedToWindow) return
+            val position = ((SystemClock.uptimeMillis() - startMs) % periodMs).toFloat() / periodMs
+            onFrame(position)
+            view.postOnAnimation(this)
+        }
+    })
 }
 
 /**
