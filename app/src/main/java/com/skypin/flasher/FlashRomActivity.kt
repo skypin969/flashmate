@@ -17,7 +17,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.PixelFormat
 import android.graphics.Shader
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -33,7 +32,6 @@ import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.cos
@@ -255,21 +253,6 @@ class FlashRomActivity : FlasherBase() {
     private fun romCaption(s: String, color: Int = RomColor.SEC): TextView =
         textLine(s, 12f, color = color).apply { typeface = Fonts.semibold }
 
-    /** Kotak keterangan dengan latar lembut dan teks berwarna. */
-    private fun romNote(text: String, color: Int, fill: Int, stroke: Int?, topDp: Int): TextView =
-        textLine(text, 12f, color = color).apply {
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = GradientDrawable().apply {
-                setColor(fill)
-                cornerRadius = dp(14).toFloat()
-                if (stroke != null) setStroke(dp(1), stroke)
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(topDp) }
-        }
-
     // ---------- Layar MODE UJI: layar penuh, dibuka dari tombol pengaturan ----------
 
     /**
@@ -328,7 +311,7 @@ class FlashRomActivity : FlasherBase() {
 
     /** Tombol kembali HP menutup layar MODE UJI lebih dulu. Halaman ROM hanya ditutup jika layar itu sudah tertutup. */
     override fun onBackPressed() {
-        if (modeUjiScreen != null) hideModeUjiScreen() else super.onBackPressed()
+        if (urutanScreen != null) hideUrutanScreen() else if (modeUjiScreen != null) hideModeUjiScreen() else super.onBackPressed()
     }
 
     /**
@@ -551,68 +534,235 @@ class FlashRomActivity : FlasherBase() {
         c.check.visibility = if (selected) View.VISIBLE else View.GONE
     }
 
+    // ---------- Layar URUTAN YANG AMAN: layar penuh, dibuka dari tombol peringatan ----------
+
+    /** Layar urutan aman yang sedang tampil. Null jika layar tertutup. */
+    private var urutanScreen: View? = null
+
     /**
-     * Popup urutan aman: muncul saat tombol peringatan ditekan.
-     * Isinya tidak tampil di layar utama, supaya halaman tetap lega.
+     * Menampilkan layar urutan aman di atas halaman ROM, seperti layar MODE UJI.
+     * Layar ini hanya menampilkan keterangan. Tidak mengubah pengaturan atau cara kerja apa pun.
      */
-    private fun showWarnPopup(anchor: View) {
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = romCard(24, ring = true)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-        }
-        val head = LinearLayout(this).apply {
+    private fun showUrutanScreen() {
+        if (urutanScreen != null) return
+        val screen = buildUrutanScreen()
+        urutanScreen = screen
+        addContentView(
+            screen,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        screen.requestApplyInsets()
+    }
+
+    /** Menutup layar urutan aman dan kembali ke halaman ROM di bawahnya. */
+    private fun hideUrutanScreen() {
+        val screen = urutanScreen ?: return
+        (screen.parent as? ViewGroup)?.removeView(screen)
+        urutanScreen = null
+    }
+
+    /**
+     * Isi layar urutan aman: judul kapsul, kartu dengan empat langkah dan dua catatan, lalu tombol Kembali.
+     * Semua dipusatkan dengan jarak atas dan bawah yang sama. Jika layarnya pendek, isinya bisa digulir.
+     */
+    private fun buildUrutanScreen(): View {
+        // Judul memakai kapsul seperti layar MODE UJI, dengan ikon peringatan di depan tulisan oranye
+        val heading = textLine(tr("URUTAN YANG AMAN", "SAFE ORDER"), 22f, medium = true).apply { romGradientText(this) }
+        val headPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-        }
-        head.addView(
-            FrameLayout(this).apply {
-                background = romOrangeTile(12)
-                addView(
-                    PathIcon(this@FlashRomActivity, RomColor.INK, 2f) { warnPath(it) },
-                    FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
-                )
-            },
-            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) }
-        )
-        head.addView(textLine(tr("urutan yang aman:", "safe order:"), 15f, medium = true, color = RomColor.PEACH))
-        body.addView(head)
-
-        // Setiap langkah dipisah garis tipis, teksnya sama dengan sebelumnya
-        val steps = tr(
-            "1. tunggu pemeriksaan file selesai, otomatis setelah pilih folder\n" +
-                "2. aktifkan MODE UJI lewat ikon pengaturan di kanan atas, lalu JALANKAN. Mode uji hanya membaca HP target dan menyusun rencana, tidak mengirim data\n" +
-                "3. baca CATATAN dan daftar langkah di log. Kalau ada yang diblokir, perbaiki dulu\n" +
-                "4. matikan MODE UJI, lalu JALANKAN lagi untuk flash sungguhan",
-            "1. wait for the file check to finish, it runs automatically after you choose the folder\n" +
-                "2. turn on TEST MODE with the settings icon at the top right, then RUN. Test mode only reads the target phone and builds a plan, it sends no data\n" +
-                "3. read CATATAN and the step list in the log. If something is blocked, fix it first\n" +
-                "4. turn TEST MODE off, then RUN again for the real flash"
-        )
-        for (step in steps.split("\n")) {
-            body.addView(
-                View(this).apply { setBackgroundColor(RomColor.DIVIDER) },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(7) }
+            background = romRowBg(12, RomColor.BACK_BORDER)
+            setPadding(dp(16), 0, dp(16), 0)
+            addView(
+                PathIcon(this@FlashRomActivity, RomColor.ORANGE, 2.2f) { warnPath(it) },
+                LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) }
             )
-            body.addView(textLine(step, 12f, color = RomColor.TEXT).apply { setPadding(0, dp(7), 0, dp(7)) })
+            addView(heading)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34))
         }
-        body.addView(romNote(
-            tr("jika CATATAN menulis daftar CRC tidak dikirim, flash tetap jalan dengan batas kiriman HP. Isi file sudah diperiksa sebelum flash, tetapi tidak diperiksa lagi saat dikirim.",
-                "if CATATAN says the CRC list is not sent, the flash still runs with the phone's send limit. The files were checked before the flash, but not checked again while they are sent."),
-            RomColor.WARN, RomColor.WARN_SOFT, null, 10
-        ))
-        body.addView(romNote(
-            tr("flash bisa menghapus data, jadi backup dulu. Selama flash, layar HP yang menjalankan aplikasi ini tidak boleh mati atau terkunci dan juga jangan menekan tombol apapun.",
-                "flashing can erase data, so back up first. During the flash, the screen of the phone running this app must not turn off or lock, and do not press any button."),
-            RomColor.WARN, RomColor.WARN_SOFT, null, 8
-        ))
+        softShadow(headPill, 12, 6, 0x47000000)
+        val headRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            clipChildren = false
+            addView(headPill)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34))
+        }
 
-        val popup = PopupWindow(body, dp(310), LinearLayout.LayoutParams.WRAP_CONTENT, true)
-        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        popup.isOutsideTouchable = true
-        popup.elevation = dp(8).toFloat()
-        popup.showAsDropDown(anchor, 0, dp(6), Gravity.END)
+        // Teks langkah dan catatan sama dengan mockup yang sudah disetujui
+        val stepTexts = listOf(
+            tr(
+                "Tunggu pemeriksaan file selesai, otomatis setelah folder dipilih.",
+                "Wait for the file check to finish. It starts automatically after you choose the folder."
+            ),
+            tr(
+                "Aktifkan mode uji lewat ikon pengaturan di kanan atas, lalu jalankan. Mode uji hanya membaca hp target dan menyusun rencana, tanpa mengirim data ke hp target.",
+                "Turn on test mode with the settings icon at the top right, then run. Test mode only reads the target phone and builds a plan, sending no data to the target phone."
+            ),
+            tr(
+                "Baca catatan dan daftar langkah di log. Jika ada yang diblokir, perbaiki dulu.",
+                "Read the notes and the step list in the log. If anything is blocked, fix it first."
+            ),
+            tr(
+                "Matikan mode uji, lalu jalankan lagi untuk flash sungguhan.",
+                "Turn test mode off, then run again for the real flash."
+            )
+        )
+        val noteTexts = listOf(
+            tr(
+                "Jika catatan menulis daftar crc tidak dikirim, flash tetap jalan dengan batas kiriman hp. Isi file sudah diperiksa sebelum flash, tetapi tidak diperiksa lagi saat dikirim.",
+                "If the notes say the CRC list is not sent, the flash still runs with the phone's send limit. The files were checked before the flash, but not checked again while they are sent."
+            ),
+            tr(
+                "Flash bisa menghapus data, jadi cadangkan dulu, sebelum melakukan flashing rom. Selama flashing rom berjalan, layar hp yang menjalankan aplikasi ini tidak boleh mati, ditutup, atau menekan tombol saat proses flashing rom.",
+                "Flashing can erase data, so back it up first, before flashing the ROM. While the ROM flash runs, the screen of the phone running this app must not turn off or be closed, and no button may be pressed during the ROM flashing process."
+            )
+        )
+
+        val stepsBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            stepTexts.forEachIndexed { i, text ->
+                addView(
+                    urutanStepRow(i + 1, text),
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        if (i > 0) topMargin = dp(8)
+                    }
+                )
+            }
+        }
+        val notesBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            noteTexts.forEachIndexed { i, text ->
+                addView(
+                    urutanNote(text),
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        if (i > 0) topMargin = dp(8)
+                    }
+                )
+            }
+        }
+
+        // Kartu: latar oranye-putih dengan garis tepi yang berjalan, isinya langkah lalu catatan
+        val cardBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            background = romCard(24, ring = true)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            addView(
+                stepsBlock,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            )
+            addView(
+                notesBlock,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(10)
+                }
+            )
+        }
+        val cardFrame = FrameLayout(this).apply {
+            clipChildren = false
+            addView(
+                cardBody,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+            )
+            addView(romBeam(24))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(14)
+            }
+        }
+        // Bayangan kartu dipasang di bingkai luarnya, seperti di layar MODE UJI
+        softShadow(cardFrame, 24, 12, 0x59000000)
+
+        // Tombol Kembali di bawah kartu, di tengah. Menutup layar urutan aman.
+        val backBtn = romBackButton { hideUrutanScreen() }.apply {
+            clipChildren = false
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply {
+                topMargin = dp(16)
+            }
+        }
+        softShadow(backBtn, 0, 12, 0, cast = false)
+        softShadow(backBtn.getChildAt(0), 12, 6, 0x47000000)
+
+        // Isi dipusatkan di tengah layar. Jarak atas dan bawah sama, di luar bar status atau bar navigasi.
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            addView(headRow)
+            addView(cardFrame)
+            addView(backBtn)
+        }
+        return ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            isClickable = true
+            background = romBackground()
+            addView(
+                column,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            )
+            setOnApplyWindowInsetsListener { _, insets ->
+                // Setinggi bar status atau bar navigasi yang lebih tinggi, ditambah 16 dp di atas dan di bawah
+                val edge = Math.max(insets.systemWindowInsetTop, insets.systemWindowInsetBottom) + dp(16)
+                column.setPadding(dp(16), edge, dp(16), edge)
+                insets
+            }
+        }
     }
+
+    /** Satu langkah urutan aman: kotak nomor oranye di kiri dan teks di kanan, dalam kotak kaca gelap. */
+    private fun urutanStepRow(number: Int, text: String): LinearLayout {
+        val face = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.parseColor("#4B5361"), Color.parseColor("#2A303B"))
+        ).apply {
+            cornerRadius = dp(12).toFloat()
+            setStroke(dp(1), Color.parseColor("#14FFFFFF"))
+        }
+        // Kilau tipis di tepi atas kotak nomor, seperti inset highlight di mockup
+        val shine = GradientDrawable().apply {
+            setColor(0x1FFFFFFF)
+            cornerRadius = dp(12).toFloat()
+        }
+        val numberTile = textLine("$number", 16f, medium = true, color = RomColor.PEACH).apply {
+            gravity = Gravity.CENTER
+            background = LayerDrawable(arrayOf<Drawable>(shine, face)).apply {
+                setLayerInset(1, 0, dp(1), 0, 0)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) }
+        }
+        softShadow(numberTile, 12, 6, 0x59000000)
+        val label = textLine(text, 13f, color = RomColor.TEXT).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#333740"), Color.parseColor("#2B2F37"))
+            ).apply {
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), 0x17FFFFFF)
+            }
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            addView(numberTile)
+            addView(label)
+        }
+    }
+
+    /** Catatan oranye di bawah langkah: latar gradasi oranye lembut dengan garis tepi tipis. */
+    private fun urutanNote(text: String): TextView =
+        textLine(text, 13f, color = RomColor.PEACH).apply {
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb(36, 255, 179, 107), Color.argb(13, 255, 179, 107))
+            ).apply {
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.argb(64, 255, 179, 107))
+            }
+        }
 
     /** Baris hasil cocok: kotak oranye berisi tanda centang, judul, dan keterangan. */
     private fun okRow(head: String, sub: String?): LinearLayout {
@@ -1045,7 +1195,7 @@ class FlashRomActivity : FlasherBase() {
                 FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
             )
         }
-        warnBtn.setOnClickListener { showWarnPopup(warnBtn) }
+        warnBtn.setOnClickListener { showUrutanScreen() }
         val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP
