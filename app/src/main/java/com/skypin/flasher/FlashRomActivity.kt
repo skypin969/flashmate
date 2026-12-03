@@ -98,6 +98,10 @@ class FlashRomActivity : FlasherBase() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Bar status dibuat transparan dan halaman digambar sampai ke atas layar
+        window.statusBarColor = Color.TRANSPARENT
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         buildUi()
     }
 
@@ -749,6 +753,11 @@ class FlashRomActivity : FlasherBase() {
     private fun romPage(top: View): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = romBackground()
+        // Latar ikut masuk ke area bar status HP, isi tetap di bawahnya
+        setOnApplyWindowInsetsListener { v, insets ->
+            v.setPadding(0, insets.systemWindowInsetTop, 0, 0)
+            insets
+        }
         addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         addView(
             romLogBox(),
@@ -832,7 +841,7 @@ class FlashRomActivity : FlasherBase() {
         // Kartu utama: langkah pilih folder, lalu pemeriksaan file di bawahnya
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = romCard(24, ring = true, decor = true)
+            background = romCard(24, ring = true)
             setPadding(dp(14), dp(14), dp(14), dp(14))
             layoutParams = lp(top = 10, bottom = 0)
         }
