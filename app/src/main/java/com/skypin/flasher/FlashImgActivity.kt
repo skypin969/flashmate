@@ -1,5 +1,6 @@
 package com.skypin.flasher
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.BlurMaskFilter
@@ -603,7 +604,7 @@ class FlashImgActivity : FlasherBase() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         )
 
-        // Tombol FLASH FILE: gradasi oranye dengan kilau putih yang berjalan, sama dengan JALANKAN di FLASH FASTBOOT ROM
+        // Tombol JALANKAN: gradasi oranye dengan kilau putih yang berjalan, sama dengan JALANKAN di ADB SIDELOAD
         val flashFrame = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -639,7 +640,6 @@ class FlashImgActivity : FlasherBase() {
             gravity = Gravity.CENTER
             // Efek tekan tetap ada, tanpa latar sendiri agar kilau dan gradasi terlihat
             background = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, null)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
             isClickable = true
             isFocusable = true
             setOnClickListener { onFlash() }
@@ -648,21 +648,19 @@ class FlashImgActivity : FlasherBase() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
-        // Ikon dokumen dengan petir: tingginya sama dengan huruf kapital, dan tengahnya sejajar tengah huruf
-        val flashText = textLine(tr("FLASH FILE", "FLASH FILE"), 16f, color = ImgColor.INK).apply {
+        // Isi tombol: ikon kilat di kiri dan kanan tulisan JALANKAN, sama seperti JALANKAN di ADB SIDELOAD
+        flashRow.addView(
+            ImgBoltView(this@FlashImgActivity, ImgColor.INK),
+            LinearLayout.LayoutParams(dp(10), dp(12)).apply { marginEnd = dp(9) }
+        )
+        flashRow.addView(textLine(tr("JALANKAN", "RUN"), 16f, color = ImgColor.INK).apply {
             typeface = Fonts.bold
             letterSpacing = 0.1f
-        }
-        val flashIcon = View(this).apply { background = DocBoltDrawable(ImgColor.INK) }
-        flashText.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            // Tengah huruf kapital dihitung dari garis dasar teks, lalu ikon digeser ke titik itu
-            val caps = Rect()
-            flashText.paint.getTextBounds("H", 0, 1, caps)
-            val capsCenter = flashText.baseline + (caps.top + caps.bottom) / 2f
-            flashIcon.translationY = capsCenter - flashText.height / 2f
-        }
-        flashRow.addView(flashIcon, LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(7) })
-        flashRow.addView(flashText)
+        })
+        flashRow.addView(
+            ImgBoltView(this@FlashImgActivity, ImgColor.INK),
+            LinearLayout.LayoutParams(dp(10), dp(12)).apply { marginStart = dp(9) }
+        )
         cta.addView(flashRow)
         flashFrame.addView(cta, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(52)))
         // Kilau berjalan setelah lebar tombol diketahui, sama seperti di beranda
@@ -956,68 +954,38 @@ private class FlashBeamDrawable(
 }
 
 /**
- * Ikon FLASH FILE: dokumen dengan sudut terlipat dan petir penuh di dalamnya.
- * Digambar dalam kotak 24 satuan lalu diskalakan ke ukuran tampilan. Garis tepi selebar 2,4 satuan.
+ * Ikon kilat garis tipis untuk tombol JALANKAN, sama dengan AdbBoltView di ADB SIDELOAD.
+ * Kotaknya 10 x 12 dp dengan gambar di tengah: tinggi tinta 11,5 dp (sama dengan tinggi huruf), garis 1,0 dp,
+ * dan naik 0,75 dp supaya sejajar dengan huruf.
  */
-private class DocBoltDrawable(private val inkColor: Int) : Drawable() {
+private class ImgBoltView(context: Context, private val ink: Int) : View(context) {
 
-    private val outline = Path().apply {
-        moveTo(6.85f, 4.575f)
-        lineTo(13.45f, 4.575f)
-        lineTo(17.15f, 8.275f)
-        lineTo(17.15f, 19.425f)
-        lineTo(6.85f, 19.425f)
-        close()
-        moveTo(13.45f, 4.575f)
-        lineTo(13.45f, 8.275f)
-        lineTo(17.15f, 8.275f)
-    }
-
-    private val bolt = Path().apply {
-        moveTo(10.95f, 7.55f)
-        lineTo(14.84f, 12.65f)
-        lineTo(12.32f, 12.65f)
-        lineTo(13.13f, 16.46f)
-        lineTo(9.17f, 11.19f)
-        lineTo(11.68f, 11.19f)
-        close()
-    }
-
-    private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.4f
         strokeJoin = Paint.Join.ROUND
-        color = inkColor
+        color = ink
     }
+    private val path = Path()
 
-    private val boltPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = inkColor
+    override fun onDraw(canvas: Canvas) {
+        val d = resources.displayMetrics.density
+        val garis = 1.0f * d                      // tebal garis dalam px
+        val skala = (11.5f * d - garis) / 20f    // px untuk setiap satuan gambar; kilat setinggi 20 satuan
+        val cx = width / 2f
+        val cy = height / 2f - 0.75f * d         // pusat gambar, naik 0,75 dp
+        paint.strokeWidth = garis
+        // Titik kilat dalam satuan gambar; pusat kilat ada di (12, 12)
+        val xs = floatArrayOf(13f, 3f, 12f, 11f, 21f, 12f)
+        val ys = floatArrayOf(2f, 14f, 14f, 22f, 10f, 10f)
+        path.rewind()
+        for (i in xs.indices) {
+            val x = cx + (xs[i] - 12f) * skala
+            val y = cy + (ys[i] - 12f) * skala
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        canvas.drawPath(path, paint)
     }
-
-    override fun draw(canvas: Canvas) {
-        val b = bounds
-        if (b.width() <= 0 || b.height() <= 0) return
-        val s = b.width() / 24f
-        canvas.save()
-        canvas.translate(b.left.toFloat(), b.top.toFloat())
-        canvas.scale(s, s)
-        canvas.drawPath(outline, edgePaint)
-        canvas.drawPath(bolt, boltPaint)
-        canvas.restore()
-    }
-
-    override fun setAlpha(alpha: Int) {
-        edgePaint.alpha = alpha
-        boltPaint.alpha = alpha
-    }
-
-    override fun setColorFilter(colorFilter: ColorFilter?) {
-        edgePaint.colorFilter = colorFilter
-        boltPaint.colorFilter = colorFilter
-    }
-
-    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
 /** Tanda panah: kiri untuk Kembali, kanan untuk PILIH FOLDER. */

@@ -1410,13 +1410,12 @@ class FlashRomActivity : FlasherBase() {
             translationX = -dp(120).toFloat()
         }
         cta.addView(sheen)
-        // Isi tombol: ikon chip dan tulisan dalam satu baris di tengah, sama seperti CEK FASTBOOT di beranda
+        // Isi tombol: ikon kilat di kiri dan kanan tulisan, sama seperti JALANKAN di ADB SIDELOAD
         runBtn = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             // Efek tekan tetap ada, tanpa latar sendiri agar kilau dan gradasi terlihat
             background = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, null)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
             isClickable = true
             isFocusable = true
             setOnClickListener { onRunRom() }
@@ -1424,21 +1423,20 @@ class FlashRomActivity : FlasherBase() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
+            // Ikon kilat di kiri dan kanan tulisan, jaraknya 9 dp dari tulisan
+            addView(
+                RomBoltView(this@FlashRomActivity, RomColor.INK),
+                LinearLayout.LayoutParams(dp(10), dp(12)).apply { marginEnd = dp(9) }
+            )
+            addView(textLine(tr("JALANKAN", "RUN"), 16f, color = RomColor.INK).apply {
+                typeface = Fonts.bold
+                letterSpacing = 0.1f
+            })
+            addView(
+                RomBoltView(this@FlashRomActivity, RomColor.INK),
+                LinearLayout.LayoutParams(dp(10), dp(12)).apply { marginStart = dp(9) }
+            )
         }
-        val runIcon = View(this).apply {
-            background = RomChipDrawable(RomColor.INK)
-            layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply {
-                marginEnd = dp(10)
-            }
-        }
-        runBtn.addView(runIcon)
-        val runText = textLine(tr("JALANKAN", "RUN"), 16f, color = RomColor.INK).apply {
-            typeface = Fonts.bold
-            letterSpacing = 0.1f
-        }
-        runBtn.addView(runText)
-        // Huruf kapital berada sedikit di bawah tengah kotak tulisan Android, jadi ikon diturunkan 0,036 kali ukuran huruf
-        runIcon.translationY = runText.textSize * 0.036f
         cta.addView(runBtn)
         runFrame.addView(cta, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(52)))
         // Kilau berjalan setelah lebar tombol diketahui, sama seperti di beranda
@@ -1472,57 +1470,38 @@ private fun animateByRealTime(view: View, periodMs: Long, onFrame: (Float) -> Un
 }
 
 /**
- * Ikon chip untuk tombol JALANKAN: kotak dengan kaki di empat sisi dan panah turun di tengah.
- * Digambar dalam kotak 24 satuan (sama seperti ikon yang sudah disetujui), lalu diperkecil mengikuti ukuran kotaknya.
+ * Ikon kilat garis tipis untuk tombol JALANKAN, sama dengan AdbBoltView di ADB SIDELOAD.
+ * Kotaknya 10 x 12 dp dengan gambar di tengah: tinggi tinta 11,5 dp (sama dengan tinggi huruf), garis 1,0 dp,
+ * dan naik 0,75 dp supaya sejajar dengan huruf.
  */
-private class RomChipDrawable(inkColor: Int) : Drawable() {
+private class RomBoltView(context: Context, private val ink: Int) : View(context) {
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = inkColor
         style = Paint.Style.STROKE
-        strokeWidth = 2.4f
         strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
+        color = ink
     }
+    private val path = Path()
 
-    /** Kaki-kaki chip, dalam satuan kotak 24. */
-    private val legs = Path().apply {
-        moveTo(9f, 2f); lineTo(9f, 6f)
-        moveTo(15f, 2f); lineTo(15f, 6f)
-        moveTo(9f, 18f); lineTo(9f, 22f)
-        moveTo(15f, 18f); lineTo(15f, 22f)
-        moveTo(2f, 9f); lineTo(6f, 9f)
-        moveTo(2f, 15f); lineTo(6f, 15f)
-        moveTo(18f, 9f); lineTo(22f, 9f)
-        moveTo(18f, 15f); lineTo(22f, 15f)
+    override fun onDraw(canvas: Canvas) {
+        val d = resources.displayMetrics.density
+        val garis = 1.0f * d                      // tebal garis dalam px
+        val skala = (11.5f * d - garis) / 20f    // px untuk setiap satuan gambar; kilat setinggi 20 satuan
+        val cx = width / 2f
+        val cy = height / 2f - 0.75f * d         // pusat gambar, naik 0,75 dp
+        paint.strokeWidth = garis
+        // Titik kilat dalam satuan gambar; pusat kilat ada di (12, 12)
+        val xs = floatArrayOf(13f, 3f, 12f, 11f, 21f, 12f)
+        val ys = floatArrayOf(2f, 14f, 14f, 22f, 10f, 10f)
+        path.rewind()
+        for (i in xs.indices) {
+            val x = cx + (xs[i] - 12f) * skala
+            val y = cy + (ys[i] - 12f) * skala
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        canvas.drawPath(path, paint)
     }
-
-    /** Batang dan ujung panah ke bawah, dalam satuan kotak 24. */
-    private val arrow = Path().apply {
-        moveTo(12f, 9f); lineTo(12f, 14.5f)
-        moveTo(9.5f, 12.5f); lineTo(12f, 15f); lineTo(14.5f, 12.5f)
-    }
-
-    override fun draw(canvas: Canvas) {
-        val r = bounds
-        val s = minOf(r.width(), r.height()) / 24f
-        canvas.save()
-        canvas.translate(r.left.toFloat(), r.top.toFloat())
-        canvas.scale(s, s)
-        canvas.drawRoundRect(6f, 6f, 18f, 18f, 2.5f, 2.5f, paint)
-        canvas.drawPath(legs, paint)
-        canvas.drawPath(arrow, paint)
-        canvas.restore()
-    }
-
-    override fun setAlpha(alpha: Int) {
-        paint.alpha = alpha
-    }
-
-    override fun setColorFilter(colorFilter: ColorFilter?) {
-        paint.colorFilter = colorFilter
-    }
-
-    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
 /**
