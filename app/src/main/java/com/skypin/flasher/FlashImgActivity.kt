@@ -374,7 +374,7 @@ class FlashImgActivity : FlasherBase() {
         return box
     }
 
-    /** Baris hasil: garis tipis di atas, label di kiri, dan nilai JetBrains Mono di kanan. Mengembalikan TextView nilainya. */
+    /** Baris hasil: garis tipis di atas, label di kiri, dan nilai di kanan memakai Nunito. Mengembalikan TextView nilainya. */
     private fun resultKvRow(parent: LinearLayout, label: String): TextView {
         parent.addView(
             View(this).apply { setBackgroundColor(ImgColor.DIVIDER) },
@@ -389,14 +389,14 @@ class FlashImgActivity : FlasherBase() {
             typeface = Fonts.medium
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        val value = textLine("", 13f, color = ImgColor.TEXT, mono = true)
+        val value = textLine("", 13f, color = ImgColor.TEXT)
         row.addView(value)
         parent.addView(row)
         return value
     }
 
-    /** Tombol oranye dengan kilau putih yang berjalan, sama seperti tombol FLASH FILE. */
-    private fun romOrangeButton(label: String, onClick: () -> Unit): FrameLayout {
+    /** Tombol oranye dengan kilau putih yang berjalan, sama seperti tombol FLASH FILE. Jika [bolts], ada ikon kilat di kiri dan kanan tulisan, sama seperti JALANKAN. */
+    private fun romOrangeButton(label: String, bolts: Boolean = false, onClick: () -> Unit): FrameLayout {
         val cta = FrameLayout(this).apply {
             background = LayerDrawable(arrayOf<Drawable>(
                 GradientDrawable(
@@ -431,7 +431,15 @@ class FlashImgActivity : FlasherBase() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
+            if (bolts) addView(
+                ImgBoltView(this@FlashImgActivity, ImgColor.INK),
+                LinearLayout.LayoutParams(dp(10), dp(12)).apply { marginEnd = dp(9) }
+            )
             addView(textLine(label, 15f, color = ImgColor.INK).apply { typeface = Fonts.bold })
+            if (bolts) addView(
+                ImgBoltView(this@FlashImgActivity, ImgColor.INK),
+                LinearLayout.LayoutParams(dp(10), dp(12)).apply { marginStart = dp(9) }
+            )
         }
         cta.addView(labelRow)
         // Kilau berjalan setelah lebar tombol diketahui, sama seperti tombol FLASH FILE
@@ -698,9 +706,9 @@ class FlashImgActivity : FlasherBase() {
             addView(resultTitle)
         }
         resultCard.addView(resultHead)
-        resultPart = resultKvRow(resultCard, tr("partisi", "partition"))
-        resultSlot = resultKvRow(resultCard, tr("slot aktif", "active slot"))
-        resultFile = resultKvRow(resultCard, "file")
+        resultPart = resultKvRow(resultCard, tr("Partisi", "partition"))
+        resultSlot = resultKvRow(resultCard, tr("Slot aktif", "active slot"))
+        resultFile = resultKvRow(resultCard, tr("File", "file"))
         val resultFrame = FrameLayout(this).apply {
             clipChildren = false
             addView(
@@ -709,12 +717,10 @@ class FlashImgActivity : FlasherBase() {
             )
             addView(romBeam(22))
         }
+        // Kartu hasil turun 10 dp, sama dengan jarak kartu form di layar awal. Tombol di bawahnya ikut turun.
+        resultPanel.addView(resultFrame, lp(top = 10))
         resultPanel.addView(
-            resultFrame,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        )
-        resultPanel.addView(
-            romOrangeButton(tr("FLASH FILE LAIN", "FLASH ANOTHER FILE")) { resetForm() },
+            romOrangeButton(tr("FLASH FILE LAIN", "FLASH ANOTHER FILE"), bolts = true) { resetForm() },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(12) }
         )
         resultPanel.addView(
