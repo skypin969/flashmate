@@ -553,15 +553,19 @@ class FlashImgActivity : FlasherBase() {
         setTextColor(ImgColor.SEC)
     }
 
-    /** Nama partisi contoh di dalam catatan ditulis dengan JetBrains Mono berwarna oranye muda. */
+    /** Nama partisi contoh dan akhiran _a atau _b di dalam catatan ditulis dengan JetBrains Mono berwarna oranye muda. */
     private fun romNoteSpan(s: String): CharSequence {
         val out = SpannableStringBuilder(s)
-        for (name in listOf("vbmeta", "super", "boot_a", "boot_b")) {
+        for (name in listOf("vbmeta", "super", "boot_a", "boot_b", "_a", "_b")) {
             var at = s.indexOf(name)
             while (at >= 0) {
                 val end = at + name.length
-                out.setSpan(ForegroundColorSpan(ImgColor.PEACH), at, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                out.setSpan(FontSpan(Fonts.mono), at, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                // Akhiran _a atau _b yang masih disambung huruf, misalnya di init_boot, tidak ditandai
+                val partOfName = name.startsWith("_") && end < s.length && s[end].isLetter()
+                if (!partOfName) {
+                    out.setSpan(ForegroundColorSpan(ImgColor.PEACH), at, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    out.setSpan(FontSpan(Fonts.mono), at, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
                 at = s.indexOf(name, end)
             }
         }
@@ -810,7 +814,7 @@ class FlashImgActivity : FlasherBase() {
             card.addView(chips)
         }
 
-        // Catatan di atas PILIH FILE: cara isi nama partisi yang tidak ada di daftar, dan cara pilih slot tidak aktif
+        // Catatan di atas PILIH FILE: cara isi nama partisi yang tidak ada di daftar, dan cara pilih slot A atau B
         val noteRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -836,8 +840,10 @@ class FlashImgActivity : FlasherBase() {
         noteText.addView(
             romNoteLine(
                 tr(
-                    "Dan jika ingin flash ke slot yang tidak aktif, bisa Anda ketik misalnya boot_a atau boot_b.",
-                    "To flash to the inactive slot, type for example boot_a or boot_b."
+                    "Dan jika ingin flash ke slot A atau B, bisa Anda ketik setelah nama partisi, seperti boot_a atau boot_b. " +
+                        "Jika tanpa akhiran _a atau _b, maka file di-flash ke slot aktif.",
+                    "To flash to slot A or B, type it after the partition name, such as boot_a or boot_b. " +
+                        "If the name has no _a or _b ending, the file is flashed to the active slot."
                 )
             ),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
