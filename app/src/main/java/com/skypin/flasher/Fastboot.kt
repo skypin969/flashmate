@@ -53,13 +53,13 @@ class Fastboot(private val conn: UsbDeviceConnection, private val iface: UsbInte
         val b = s.toByteArray(Charsets.US_ASCII)
         if (b.size > 64) throw FastbootException(tr("Perintah terlalu panjang", "Command is too long"))
         val n = conn.bulkTransfer(epOut, b, b.size, READ_TIMEOUT)
-        if (n < 0) throw FastbootException(tr("Gagal kirim perintah ke perangkat (USB putus?)", "Could not send the command to the device (USB lost?)"))
+        if (n < 0) throw FastbootException(tr("Gagal kirim perintah ke perangkat (USB putus?)", "Could not send the command to the device (USB disconnected?)"))
     }
 
     private fun readResp(timeout: Int): FbResp {
         while (true) {
             val n = conn.bulkTransfer(epIn, rbuf, rbuf.size, timeout)
-            if (n < 0) throw FastbootException(tr("Tidak ada respon dari perangkat (timeout atau USB putus)", "No response from the device (timeout or USB lost)"))
+            if (n < 0) throw FastbootException(tr("Tidak ada respon dari perangkat (timeout atau USB putus)", "No response from the device (timeout or USB disconnected)"))
             val s = String(rbuf, 0, n, Charsets.US_ASCII)
             when {
                 s.startsWith("INFO") -> continue
@@ -149,7 +149,7 @@ class Fastboot(private val conn: UsbDeviceConnection, private val iface: UsbInte
         var got = 0
         while (got < len) {
             val n = src.read(buf, got, len - got)
-            if (n < 0) throw FastbootException(tr("Data sumber habis lebih cepat dari ukurannya", "Source data ran out before its size"))
+            if (n < 0) throw FastbootException(tr("Data sumber habis lebih cepat dari ukurannya", "Source data ran out before reaching its size"))
             got += n
         }
     }

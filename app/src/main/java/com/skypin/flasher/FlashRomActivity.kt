@@ -1240,7 +1240,7 @@ class FlashRomActivity : FlasherBase() {
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         form.addView(romCaption(tr("sebelum pilih folder, ekstrak dulu file fastboot.tgz",
-            "Before choosing a folder, extract fastboot.tgz first")))
+            "before choosing a folder, extract fastboot.tgz first")))
 
         // Baris PILIH FOLDER: ubin oranye dengan ikon folder, keterangan paket, dan panah lingkaran kaca
         val folderRow = LinearLayout(this).apply {
@@ -1271,7 +1271,7 @@ class FlashRomActivity : FlasherBase() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         folderText.addView(textLine(tr("PILIH FOLDER", "CHOOSE FOLDER"), 15f, medium = true, color = RomColor.TEXT))
-        romInfo = textLine(tr("belum ada paket rom dipilih", "No ROM package chosen yet"), 12f, color = RomColor.MUTED, mono = true)
+        romInfo = textLine(tr("belum ada paket rom dipilih", "no ROM package chosen yet"), 12f, color = RomColor.MUTED, mono = true)
         romInfo.setPadding(0, dp(2), 0, 0)
         folderText.addView(romInfo)
         folderRow.addView(folderText)
@@ -1330,7 +1330,7 @@ class FlashRomActivity : FlasherBase() {
             visibility = View.GONE
         }
         // Label kartu pemeriksaan: tulisannya "Memeriksa file" dan naik 4 dp dari posisi biasa (Opsi 2 yang disetujui)
-        val checkLabel = romCaption(tr("Memeriksa file", "file check"))
+        val checkLabel = romCaption(tr("Memeriksa file", "Checking files"))
         checkLabel.translationY = -dp(4).toFloat()
         checkCard.addView(checkLabel)
 

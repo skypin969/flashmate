@@ -422,7 +422,7 @@ abstract class FlasherBase : Activity() {
     /** Daftar semua perangkat USB dan interface-nya, untuk diagnosis saat perangkat ADB tidak ditemukan. */
     private fun usbDump(usb: UsbManager): String {
         val devices = usb.deviceList.values
-        if (devices.isEmpty()) return tr("(tidak ada perangkat USB yang terbaca)", "(no USB device readable)")
+        if (devices.isEmpty()) return tr("(tidak ada perangkat USB yang terbaca)", "(no USB device could be read)")
         return devices.joinToString("\n") { dev ->
             val head = "- ${dev.productName ?: tr("tanpa nama", "no name")} vid=%04x pid=%04x".format(dev.vendorId, dev.productId)
             val ifs = (0 until dev.interfaceCount).joinToString("") { i ->
@@ -533,7 +533,7 @@ abstract class FlasherBase : Activity() {
             throw FastbootException(
                 tr(
                     "Perangkat berbeda dari hasil CEK FASTBOOT. Flash diblokir. Tekan CEK FASTBOOT lagi di halaman utama.",
-                    "The device differs from the CHECK FASTBOOT DEVICE result. Flashing is blocked. Press CHECK FASTBOOT DEVICE again on the main page."
+                    "The device differs from the CHECK FASTBOOT result. Flashing is blocked. Press CHECK FASTBOOT again on the main page."
                 )
             )
         }
@@ -546,7 +546,7 @@ abstract class FlasherBase : Activity() {
             alert(
                 tr(
                     "Tekan CEK FASTBOOT di halaman utama dulu. Flash diblokir sebelum perangkat dicek.",
-                    "Press CHECK FASTBOOT DEVICE on the main page first. Flashing is blocked until the device is checked."
+                    "Press CHECK FASTBOOT on the main page first. Flashing is blocked until the device is checked."
                 )
             )
         }

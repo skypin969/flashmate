@@ -1011,9 +1011,9 @@ class FlashImgActivity : FlasherBase() {
             addView(resultTitle)
         }
         resultCard.addView(resultHead)
-        resultPart = resultKvRow(resultCard, tr("Partisi", "partition"))
-        resultSlot = resultKvRow(resultCard, tr("Slot aktif", "active slot"))
-        resultFile = resultKvRow(resultCard, tr("File", "file"))
+        resultPart = resultKvRow(resultCard, tr("Partisi", "Partition"))
+        resultSlot = resultKvRow(resultCard, tr("Slot aktif", "Active slot"))
+        resultFile = resultKvRow(resultCard, tr("File", "File"))
         val resultFrame = FrameLayout(this).apply {
             clipChildren = false
             addView(

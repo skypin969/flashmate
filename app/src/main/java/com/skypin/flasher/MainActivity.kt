@@ -176,7 +176,7 @@ class MainActivity : FlasherBase() {
     }
 
     private fun onCheckTarget() {
-        runTask(tr("CEK FASTBOOT", "CHECK FASTBOOT DEVICE")) {
+        runTask(tr("CEK FASTBOOT", "CHECK FASTBOOT")) {
             val (d, unlocked) = withFastboot(retryOnPermission = { onCheckTarget() }) { fb -> Pair(readDevice(fb), fb.getvar("unlocked")) }
             if (d.product.isBlank() || d.serial.isBlank()) {
                 Session.target = null
@@ -693,7 +693,7 @@ class MainActivity : FlasherBase() {
             }
         }
         ctaRow.addView(ctaIcon)
-        val ctaText = textLine(tr("CEK FASTBOOT", "CHECK FASTBOOT DEVICE"), 17f, color = HOME_INK).apply {
+        val ctaText = textLine(tr("CEK FASTBOOT", "CHECK FASTBOOT"), 17f, color = HOME_INK).apply {
             typeface = Fonts.bold
             letterSpacing = 0.07f
         }
@@ -718,22 +718,22 @@ class MainActivity : FlasherBase() {
         menuGroup.addView(sectionLabel(tr("Menu", "Menu")))
         menuGroup.addView(homeRow(
             R.drawable.ic_home_disc, "FLASH FILE IMG",
-            tr("Flash file img untuk semua tipe", "enter the partition name, pick a .img file")
+            tr("Flash file img untuk semua tipe", "Flash img file for all types")
         ) { openScreen(FlashImgActivity::class.java) })
         menuGroup.addView(homeRow(
             R.drawable.ic_home_robot, "FLASH FASTBOOT ROM",
-            tr("Flash rom fastboot all rom", "pick a folder, then run it")
+            tr("Flash rom fastboot all rom", "Flash fastboot ROM for all ROM types")
         ) { openScreen(FlashRomActivity::class.java) })
         // ADB sideload: tidak perlu CEK FASTBOOT, layar itu memeriksa perangkat ADB sendiri
         menuGroup.addView(homeRow(
             R.drawable.ic_home_tray, "ADB SIDELOAD",
-            tr("Kirim file zip dari recovery melalui adb", "send a .zip file from recovery over adb")
+            tr("Kirim file zip dari recovery melalui adb", "Send a .zip file from recovery over adb")
         ) { startActivity(Intent(this, AdbSideloadActivity::class.java)) })
         root.addView(menuGroup)
 
         // Pengingat di bawah menu, hilang setelah perangkat dicek
         lockNote = textLine(
-            tr("Tekan CEK FASTBOOT dulu sebelum flash.", "Press CHECK FASTBOOT DEVICE before flashing."),
+            tr("Tekan CEK FASTBOOT dulu sebelum flash.", "Press CHECK FASTBOOT before flashing."),
             12f,
             color = Color.WHITE
         ).apply {
@@ -790,7 +790,7 @@ class MainActivity : FlasherBase() {
             ).apply { setPadding(0, dp(4), 0, 0) })
             addView(textLine(
                 tr("Jika menemukan masalah atau kesalahan pada aplikasi ini, laporkan log nya lewat Telegram atau GitHub di atas.",
-                    "If you find a problem or a bug in this app, report it through Telegram or GitHub above."),
+                    "If you find a problem or a bug in this app, report the log through Telegram or GitHub above."),
                 12f,
                 color = HOME_WARN
             ).apply { setPadding(0, dp(6), 0, 0) })

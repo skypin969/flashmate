@@ -301,7 +301,7 @@ private fun sparsePartCrcs(
     val blk = u32(head, 12)
     val totalChunks = u32(head, 20)
     if (major != 1 || fileHdr != 28 || chunkHdr != 12) throw SparseError(tr("kepala file sparse tidak dikenali", "sparse header not recognised"))
-    if (blk <= 0L || blk % 4L != 0L || blk > 1024L * 1024L) throw SparseError(tr("ukuran blok sparse tidak wajar", "sparse block size is not valid"))
+    if (blk <= 0L || blk % 4L != 0L || blk > 1024L * 1024L) throw SparseError(tr("ukuran blok sparse tidak wajar", "sparse block size is unusual"))
     val truncated = tr("file terpotong", "file is truncated")
 
     val mx = maxDl - 56L
@@ -387,7 +387,7 @@ private fun sparsePartCrcs(
                 parts.add(CRC32())
                 p++
             }
-            if (parts.size > 4096) throw SparseError(tr("jumlah bagian sparse tidak wajar", "too many sparse parts"))
+            if (parts.size > 4096) throw SparseError(tr("jumlah bagian sparse tidak wajar", "the number of sparse parts is unusual"))
             if (!more) break
             rem -= piece
         }

@@ -424,7 +424,7 @@ class AdbSideloadActivity : FlasherBase() {
         doneFrame.visibility = if (done) View.VISIBLE else View.GONE
         pickBottom.visibility = if (done) View.VISIBLE else View.GONE
         val name = if (zipUri == null) tr("Belum ada file dipilih", "No file picked yet") else zipName
-        val state = if (done) tr("terkirim", "sent") else tr("Belum dikirim", "not sent yet")
+        val state = if (done) tr("terkirim", "sent") else tr("Belum dikirim", "Not sent yet")
         doneFileLine.text = name
         pickNameLine.text = name
         pickStateLine.text = state
@@ -455,8 +455,8 @@ class AdbSideloadActivity : FlasherBase() {
     private fun refreshDevice() {
         val deviceFound = adbDeviceName() != null
         if (!deviceFound) peerCodename = ""
-        deviceLine.text = if (deviceFound) deviceLabel() else tr("Belum ada perangkat ADB", "no ADB device yet")
-        guideTitle.text = tr("Langkah di ", "steps on ") + deviceLabel()
+        deviceLine.text = if (deviceFound) deviceLabel() else tr("Belum ada perangkat ADB", "No ADB device yet")
+        guideTitle.text = tr("Langkah di ", "Steps on ") + deviceLabel()
         // Langkah MindTheGapps memakai codename, jadi ikut diperbarui setiap nama perangkat berubah
         renderGuide()
         renderDone()
@@ -580,7 +580,7 @@ class AdbSideloadActivity : FlasherBase() {
 
     /** Mengisi kotak langkah di kartu Zip Terkirim: judul dengan nama perangkat, lalu tiap baris dipisah garis tipis. */
     private fun renderDone() {
-        doneBoxTitle.text = tr("Langkah di : ", "Steps on: ") + deviceLabel()
+        doneBoxTitle.text = tr("Langkah di : ", "Steps on : ") + deviceLabel()
         doneSteps.removeAllViews()
         doneRowsFor(zipName).forEach { teks ->
             doneSteps.addView(warmLine(atas = 10, bawah = 10))
