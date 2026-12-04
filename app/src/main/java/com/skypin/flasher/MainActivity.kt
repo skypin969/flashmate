@@ -698,8 +698,17 @@ class MainActivity : FlasherBase() {
             letterSpacing = 0.07f
         }
         ctaRow.addView(ctaText)
+        // Ikon kanan sama dengan ikon kiri (jarak 10 dp dari tulisan), supaya tulisan berada tepat di tengah tombol
+        val ctaIconRight = View(this).apply {
+            background = BoltDrawable(HOME_INK)
+            layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply {
+                marginStart = dp(10)
+            }
+        }
+        ctaRow.addView(ctaIconRight)
         // Huruf kapital berada sedikit di bawah tengah kotak tulisan Android, jadi logo diturunkan 0,036 kali ukuran huruf
         ctaIcon.translationY = ctaText.textSize * 0.036f
+        ctaIconRight.translationY = ctaIcon.translationY
         cta.addView(ctaRow)
         ctaFrame.addView(cta, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(58)))
         // Kilau putih: 3,2 detik per lewatan, kecepatannya tetap dari ujung ke ujung
