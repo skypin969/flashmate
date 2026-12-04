@@ -1,14 +1,32 @@
 package com.skypin.flasher
 
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -16,6 +34,9 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.util.Locale
+
+/** Tinggi kotak log di layar ADB SIDELOAD. Sama dengan FLASH FILE IMG. */
+private const val ADB_LOG_HEIGHT_DP = 188
 
 /** Layar ADB SIDELOAD: kirim satu file zip ke HP target yang ada di recovery (Apply from ADB). */
 class AdbSideloadActivity : FlasherBase() {
@@ -31,22 +52,28 @@ class AdbSideloadActivity : FlasherBase() {
     private var sent = false
 
     private lateinit var deviceLine: TextView
+    private lateinit var guideFrame: FrameLayout
     private lateinit var guideTitle: TextView
-    private lateinit var guideCard: LinearLayout
     private lateinit var guideSteps: LinearLayout
+    private lateinit var pickFrame: FrameLayout
+    private lateinit var pickNameLine: TextView
+    private lateinit var pickStateLine: TextView
+    private lateinit var sendFrame: FrameLayout
     private lateinit var statusCard: LinearLayout
     private lateinit var statusNote: TextView
     private lateinit var fileLabel: TextView
-    private lateinit var pickTop: Button
     private lateinit var fileCard: LinearLayout
     private lateinit var fileNameLine: TextView
     private lateinit var fileStateLine: TextView
     private lateinit var pickBottom: Button
-    private lateinit var sendRow: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Bar status transparan dan halaman digambar sampai atas layar, sama seperti FLASH FILE IMG
+        window.statusBarColor = Color.TRANSPARENT
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         buildUi()
         applyState()
         refreshDevice()
@@ -61,40 +88,132 @@ class AdbSideloadActivity : FlasherBase() {
         onBack()
     }
 
+    /** Susunan layar: tombol Kembali, judul, kartu langkah, kartu pilih file, tombol JALANKAN, lalu log. */
     private fun buildUi() {
         val p = pal()
-        val root = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            // Jarak atas dibuat kecil supaya isi halaman naik dan log (yang mengisi sisa layar) jadi lebih tinggi
-            setPadding(dp(16), dp(4), dp(16), dp(16))
-            background = neonBackground()
+            setPadding(dp(16), dp(4), dp(16), dp(8))
+            clipChildren = false
         }
 
-        val back = backButton { onBack() }
-        back.minimumHeight = dp(32)
-        back.setPadding(dp(4), 0, dp(12), 0)
-        back.layoutParams = lp(top = 0)
-        root.addView(back)
-        root.addView(gradientTitle("ADB SIDELOAD", 22f))
-        root.addView(textLine(
+        // Baris atas: tombol Kembali di kiri, seperti FLASH FILE IMG
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(adbBackButton { onBack() })
+        }
+        content.addView(topRow)
+
+        // Judul bergradasi oranye, lalu keterangan dan nama perangkat di bawahnya
+        val titleBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, 0)
+        }
+        titleBlock.addView(textLine("ADB SIDELOAD", 22f, medium = true).apply {
+            adbGradientText(this)
+        })
+        titleBlock.addView(textLine(
             tr("Kirim file zip dari recovery melalui adb", "send a .zip file from recovery over adb"),
             13f,
-            color = p.muted
-        ))
-        deviceLine = textLine("", 14f, color = p.sec).apply {
-            setPadding(0, dp(4), 0, dp(4))
+            color = AdbColor.MUTED
+        ).apply {
+            typeface = Fonts.semibold
+            setPadding(0, dp(6), 0, 0)
+        })
+        deviceLine = textLine("", 13f, color = AdbColor.SEC).apply {
+            typeface = Fonts.semibold
+            setPadding(0, dp(2), 0, 0)
         }
-        root.addView(deviceLine)
+        titleBlock.addView(deviceLine)
+        content.addView(titleBlock)
 
         // Petunjuk, tampil sebelum kirim. Isinya ikut zip yang dipilih (lihat guideLines)
-        guideCard = neonCard()
-        guideTitle = textLine("", 12f, color = p.muted)
-        guideCard.addView(guideTitle)
-        guideSteps = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val guideCard = adbCard()
+        val guideHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6))
+        }
+        guideHead.addView(
+            View(this).apply { background = adbOrangeDot() },
+            LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
+        )
+        guideTitle = textLine("", 13f, color = AdbColor.PEACH).apply { typeface = Fonts.semibold }
+        guideHead.addView(guideTitle)
+        guideCard.addView(guideHead)
+        guideSteps = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = lp()
+        }
         guideCard.addView(guideSteps)
-        // Jarak kartu petunjuk ke judul "file zip" dibuat lebih rapat, supaya blok zip naik sedikit
-        guideCard.layoutParams = lp(bottom = 4)
-        root.addView(guideCard)
+        guideFrame = adbFrame(guideCard, 24).apply { layoutParams = lp(top = 12) }
+        content.addView(guideFrame)
+
+        // Kartu pilih file: label, baris PILIH FILE ZIP, dan CEK ADB SIDELOAD di dalam kartu yang sama
+        val pickCard = adbCard()
+        pickCard.addView(textLine(tr("File zip", "Zip file"), 12f, color = AdbColor.SEC).apply {
+            typeface = Fonts.semibold
+            setPadding(0, 0, 0, dp(6))
+        })
+        val pickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = adbRowBg(20)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { pickZip() }
+        }
+        val fileTile = FrameLayout(this).apply {
+            background = adbOrangeTile(14)
+            addView(
+                PathIcon(this@AdbSideloadActivity, AdbColor.INK, 2f) { adbFileIconPath(it) },
+                FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+            )
+        }
+        pickRow.addView(fileTile, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
+        val pickText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pickText.addView(textLine(tr("PILIH FILE ZIP", "PICK ZIP FILE"), 15f, medium = true, color = AdbColor.TEXT))
+        pickNameLine = textLine("", 12f, color = AdbColor.MUTED, mono = true).apply { setPadding(0, dp(2), 0, 0) }
+        pickStateLine = textLine("", 12f, color = AdbColor.MUTED, mono = true).apply { setPadding(0, dp(2), 0, 0) }
+        pickText.addView(pickNameLine)
+        pickText.addView(pickStateLine)
+        pickRow.addView(pickText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val glass = FrameLayout(this).apply {
+            background = adbGlassCircle()
+            addView(
+                PathIcon(this@AdbSideloadActivity, AdbColor.PEACH, 2.4f) { adbChevronPath(it, left = false) },
+                FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
+            )
+        }
+        pickRow.addView(glass, LinearLayout.LayoutParams(dp(30), dp(30)))
+        pickCard.addView(
+            pickRow,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        )
+        // CEK ADB SIDELOAD di dalam kartu yang sama, gayanya seperti tombol REBOOT PERANGKAT
+        pickCard.addView(
+            adbGhostButton(tr("CEK ADB SIDELOAD", "CHECK ADB SIDELOAD")) { onCheck() },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(14) }
+        )
+        pickFrame = adbFrame(pickCard, 24).apply { layoutParams = lp(top = 12) }
+        content.addView(pickFrame)
+
+        // Tombol JALANKAN di luar kartu: oranye dengan kilau putih, tinggi 52 dp
+        sendFrame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+            addView(
+                adbOrangeCta(tr("JALANKAN", "RUN")) { onSend() },
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(52))
+            )
+        }
+        content.addView(sendFrame)
 
         // Status, tampil sesudah kirim
         statusCard = neonCard()
@@ -121,40 +240,59 @@ class AdbSideloadActivity : FlasherBase() {
         )
         statusNote = textLine("", 13f, color = p.sec)
         statusCard.addView(statusNote)
-        root.addView(statusCard)
+        content.addView(statusCard)
 
-        // Pilih file
-        fileLabel = caption(tr("file zip", "zip file"))
-        root.addView(fileLabel)
-        pickTop = neonOutlineBtn(tr("PILIH FILE ZIP", "PICK ZIP FILE")) { pickZip() }
-        root.addView(pickTop)
-
-        // Jarak 10 dp dari tombol di atasnya supaya tidak menempel
+        // Sesudah kirim: label, keterangan file, dan tombol pilih zip berikutnya (tampilan lama, belum ada mockup)
+        fileLabel = caption(tr("File zip", "Zip file"))
+        content.addView(fileLabel)
+        // Jarak 10 dp dari label supaya tidak menempel
         fileCard = box()
         fileCard.layoutParams = lp(top = 10)
         fileNameLine = textLine("", 14f, medium = true)
         fileStateLine = textLine("", 12f, color = p.muted).apply { setPadding(0, dp(4), 0, 0) }
         fileCard.addView(fileNameLine)
         fileCard.addView(fileStateLine)
-        root.addView(fileCard)
+        content.addView(fileCard)
 
         // Pilih zip berikutnya, sesudah kirim
         pickBottom = neonOutlineBtn(tr("PILIH ZIP BERIKUTNYA", "PICK NEXT ZIP")) { pickZip() }
-        root.addView(pickBottom)
+        content.addView(pickBottom)
 
-        // CEK dan KIRIM, sebelum kirim
-        sendRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        sendRow.addView(btn(tr("CEK ADB SIDELOAD", "CHECK ADB SIDELOAD"), BtnStyle.PRIMARY) { onCheck() })
-        val sendBtn = btn(tr("KIRIM", "SEND"), BtnStyle.PRIMARY) { onSend() }
-        sendRow.addView(sendBtn)
-        root.addView(sendRow)
-
-        // Log di bawah layar, sama dengan layar lain
-        setContentView(logPage(ScrollView(this).apply { addView(root) }))
+        // Halaman: isi di atas bisa digulir, lalu kotak log dengan tinggi tetap seperti FLASH FILE IMG
+        val scroll = ScrollView(this).apply { addView(content) }
+        val logFrame = FrameLayout(this).apply {
+            addView(
+                adbLogBox(),
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            )
+            addView(adbBeam(20))
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = adbBackground()
+            // Latar ikut masuk ke area bar status HP, isi tetap di bawahnya
+            setOnApplyWindowInsetsListener { v, insets ->
+                v.setPadding(0, insets.systemWindowInsetTop, 0, 0)
+                insets
+            }
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(
+            logFrame,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ADB_LOG_HEIGHT_DP)).apply {
+                topMargin = dp(8)
+                marginStart = dp(16)
+                marginEnd = dp(16)
+                bottomMargin = dp(16)
+            }
+        )
+        setContentView(root)
     }
 
-    private fun stepLine(s: String): TextView = textLine(s, 10f).apply {
+    /** Satu baris langkah di kartu petunjuk. Jarak atas 4 dp, sama seperti FLASH FILE IMG. */
+    private fun stepLine(s: String): TextView = textLine(s, 10f, color = AdbColor.TEXT).apply {
         setPadding(0, dp(4), 0, 0)
+        layoutParams = lp()
     }
 
     /**
@@ -164,11 +302,11 @@ class AdbSideloadActivity : FlasherBase() {
     private fun guideLines(): List<String> =
         if (isMindTheGapps(zipName)) {
             listOf(
-                tr("1. di ${deviceLabel()} (recovery), pilih Apply update → Apply from ADB",
+                tr("1. Di ${deviceLabel()} (recovery), pilih Apply update → Apply from ADB",
                     "1. on ${deviceLabel()} (recovery), choose Apply update → Apply from ADB"),
-                tr("2. di sini, tekan CEK ADB SIDELOAD (setujui popup izin USB jika muncul), lalu KIRIM",
-                    "2. here, press CHECK ADB SIDELOAD (approve the USB popup if it appears), then SEND"),
-                tr("3. saat di ${deviceLabel()} muncul \"Install anyway?\", pilih Yes",
+                tr("2. Di sini, tekan CEK ADB SIDELOAD (setujui popup izin USB jika muncul), lalu JALANKAN",
+                    "2. here, press CHECK ADB SIDELOAD (approve the USB popup if it appears), then RUN"),
+                tr("3. Saat di ${deviceLabel()} muncul \"Install anyway?\", pilih Yes",
                     "3. when ${deviceLabel()} shows \"Install anyway?\", choose Yes")
             )
         } else {
@@ -179,31 +317,34 @@ class AdbSideloadActivity : FlasherBase() {
                     "2. Next connect the cable, tap the \"Charging this device\" notification, then choose: \"reverse charging\"."),
                 tr("3. Lalu pilih: Apply update → Apply from ADB",
                     "3. Then choose: Apply update → Apply from ADB"),
-                tr("4. kembali ke sini, tekan CEK ADB SIDELOAD (setujui popup izin USB jika muncul), lalu PILIH FILE ZIP, lalu KIRIM, lihat log di bawah.",
-                    "4. come back here, press CHECK ADB SIDELOAD (approve the USB popup if it appears), then PICK ZIP FILE, then SEND, and check the log below.")
+                tr("4. Kembali ke sini, tekan CEK ADB SIDELOAD (setujui popup izin USB jika muncul), lalu PILIH FILE ZIP, lalu JALANKAN, lihat log di bawah.",
+                    "4. come back here, press CHECK ADB SIDELOAD (approve the USB popup if it appears), then PICK ZIP FILE, then RUN, and check the log below.")
             )
         }
 
-    /** Mengisi ulang petunjuk sebelum kirim sesuai zip yang dipilih. */
+    /** Mengisi ulang petunjuk. Antar langkah diberi garis tipis, sama seperti FLASH FILE IMG. */
     private fun renderGuide() {
         guideSteps.removeAllViews()
-        for (s in guideLines()) guideSteps.addView(stepLine(s))
+        guideLines().forEachIndexed { i, s ->
+            if (i > 0) {
+                guideSteps.addView(
+                    View(this).apply { setBackgroundColor(AdbColor.DIVIDER) },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+                )
+            }
+            guideSteps.addView(stepLine(s))
+        }
     }
 
-    /** Judul tebal dengan gradasi ungu ke cyan, seperti di tampilan Flashmate. Gradasi mengikuti lebar tulisan. */
-    private fun gradientTitle(s: String, size: Float): TextView = textLine(s, size, medium = true).apply {
-        addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-            val tv = v as TextView
-            val w = tv.paint.measureText(tv.text.toString())
-            if (w > 0f) {
-                tv.paint.shader = LinearGradient(
-                    0f, 0f, w, 0f,
-                    intArrayOf(NeonTheme.VIOLET, NeonTheme.MAGENTA, NeonTheme.CYAN),
-                    null,
-                    Shader.TileMode.CLAMP
-                )
-                tv.invalidate()
-            }
+    /** Tulisan bergradasi oranye ke peach. Dipasang setelah teks diisi. */
+    private fun adbGradientText(view: TextView) {
+        view.post {
+            val width = view.paint.measureText(view.text.toString())
+            view.paint.shader = LinearGradient(
+                0f, 0f, width, 0f,
+                intArrayOf(AdbColor.ORANGE, AdbColor.PEACH), null, Shader.TileMode.CLAMP
+            )
+            view.invalidate()
         }
     }
 
@@ -212,13 +353,19 @@ class AdbSideloadActivity : FlasherBase() {
         val p = pal()
         val done = sent
         renderGuide()
-        guideCard.visibility = if (done) View.GONE else View.VISIBLE
+        guideFrame.visibility = if (done) View.GONE else View.VISIBLE
+        pickFrame.visibility = if (done) View.GONE else View.VISIBLE
+        sendFrame.visibility = if (done) View.GONE else View.VISIBLE
         statusCard.visibility = if (done) View.VISIBLE else View.GONE
-        pickTop.visibility = if (done) View.GONE else View.VISIBLE
+        fileLabel.visibility = if (done) View.VISIBLE else View.GONE
+        fileCard.visibility = if (done) View.VISIBLE else View.GONE
         pickBottom.visibility = if (done) View.VISIBLE else View.GONE
-        sendRow.visibility = if (done) View.GONE else View.VISIBLE
-        fileNameLine.text = if (zipUri == null) tr("belum ada file dipilih", "no file picked yet") else zipName
-        fileStateLine.text = if (done) tr("terkirim", "sent") else tr("belum dikirim", "not sent yet")
+        val name = if (zipUri == null) tr("Belum ada file dipilih", "No file picked yet") else zipName
+        val state = if (done) tr("terkirim", "sent") else tr("Belum dikirim", "not sent yet")
+        fileNameLine.text = name
+        pickNameLine.text = name
+        fileStateLine.text = state
+        pickStateLine.text = state
         fileStateLine.setTextColor(if (done) p.accent else p.muted)
     }
 
@@ -246,8 +393,8 @@ class AdbSideloadActivity : FlasherBase() {
     private fun refreshDevice() {
         val deviceFound = adbDeviceName() != null
         if (!deviceFound) peerCodename = ""
-        deviceLine.text = if (deviceFound) deviceLabel() else tr("belum ada perangkat ADB", "no ADB device yet")
-        guideTitle.text = tr("langkah di ", "steps on ") + deviceLabel()
+        deviceLine.text = if (deviceFound) deviceLabel() else tr("Belum ada perangkat ADB", "no ADB device yet")
+        guideTitle.text = tr("Langkah di ", "steps on ") + deviceLabel()
         // Langkah MindTheGapps memakai codename, jadi ikut diperbarui setiap nama perangkat berubah
         renderGuide()
     }
@@ -288,7 +435,7 @@ class AdbSideloadActivity : FlasherBase() {
                 peerCodename = adb.codename
             }
             runOnUiThread { refreshDevice() }
-            log(tr("Perangkat ADB siap. Pilih zip, lalu tekan KIRIM.", "ADB device is ready. Pick a zip, then press SEND."))
+            log(tr("Perangkat ADB siap. Pilih zip, lalu tekan JALANKAN.", "ADB device is ready. Pick a zip, then press RUN."))
         }
     }
 
@@ -414,4 +561,426 @@ class AdbSideloadActivity : FlasherBase() {
         }
         finish()
     }
+
+    // ---------- Elemen tampilan, sama seperti FLASH FILE IMG ----------
+
+    /** Latar halaman: gradasi abu ke gelap, dengan cahaya oranye di kanan atas dan kiri bawah. */
+    private fun adbBackground(): LayerDrawable {
+        val base = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(AdbColor.BG_TOP, AdbColor.BG_BOTTOM)
+        )
+        return LayerDrawable(arrayOf<Drawable>(
+            base,
+            adbGlow(AdbColor.GLOW_STRONG, 1f, 0f, 300, 0),
+            adbGlow(AdbColor.GLOW_SOFT, 0f, 1f, 260, 0)
+        ))
+    }
+
+    /** Cahaya radial dari titik (cx, cy) yang memudar ke transparan. Posisi dalam pecahan dari ukuran kotak. */
+    private fun adbGlow(color: Int, cx: Float, cy: Float, radiusDp: Int, cornerDp: Int): GradientDrawable =
+        GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            colors = intArrayOf(color, color and 0x00FFFFFF)
+            setGradientCenter(cx, cy)
+            gradientRadius = dp(radiusDp).toFloat()
+            cornerRadius = dp(cornerDp).toFloat()
+        }
+
+    /** Kartu oranye-putih: garis pinggir gradasi 2 dp, isi gelap, dan cahaya kiri atas. */
+    private fun adbCardBg(radiusDp: Int): LayerDrawable {
+        val innerDp = radiusDp - 2
+        val border = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(AdbColor.ORANGE, AdbColor.PEACH_SOFT)
+        ).apply { cornerRadius = dp(radiusDp).toFloat() }
+        val fill = GradientDrawable().apply {
+            setColor(AdbColor.CARD)
+            cornerRadius = dp(innerDp).toFloat()
+        }
+        val glow = adbGlow(AdbColor.GLOW_CARD, 0f, 0f, 220, innerDp)
+        val card = LayerDrawable(arrayOf<Drawable>(border, fill, glow))
+        for (i in 1 until 3) card.setLayerInset(i, dp(2), dp(2), dp(2), dp(2))
+        return card
+    }
+
+    /** Kartu utama halaman: isi vertikal dengan padding 14 dp. */
+    private fun adbCard(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = adbCardBg(24)
+        setPadding(dp(14), dp(14), dp(14), dp(14))
+    }
+
+    /** Kartu dibungkus dengan garis berjalan di tepinya. Garis tidak menangkap sentuhan. */
+    private fun adbFrame(card: View, radiusDp: Int): FrameLayout = FrameLayout(this).apply {
+        clipChildren = false
+        addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        addView(adbBeam(radiusDp))
+    }
+
+    /** Garis berjalan di tepi kotak, ukurannya sama dengan kotak di bawahnya. Tidak menangkap sentuhan. */
+    private fun adbBeam(radiusDp: Int): View = View(this).apply {
+        background = AdbBeamDrawable(dp(radiusDp - 1).toFloat(), dp(2).toFloat(), dp(3).toFloat(), dp(2).toFloat())
+        layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+    }
+
+    /** Titik oranye kecil di depan judul bagian. */
+    private fun adbOrangeDot(): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.LEFT_RIGHT,
+        intArrayOf(AdbColor.ORANGE, AdbColor.PEACH)
+    ).apply { shape = GradientDrawable.OVAL }
+
+    /** Kotak oranye solid untuk ikon di dalam baris pilih file. */
+    private fun adbOrangeTile(radiusDp: Int): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(AdbColor.ORANGE, AdbColor.PEACH)).apply {
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+
+    /** Baris kaca: gradasi abu tua dengan garis pinggir tipis. */
+    private fun adbRowBg(radiusDp: Int, stroke: Int = AdbColor.LINE_SOFT): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(AdbColor.SUB, AdbColor.SUB_END)).apply {
+            cornerRadius = dp(radiusDp).toFloat()
+            setStroke(dp(1), stroke)
+        }
+
+    /** Lingkaran kaca dengan garis pinggir peach, untuk tanda panah. */
+    private fun adbGlassCircle(): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        gradientType = GradientDrawable.RADIAL_GRADIENT
+        colors = intArrayOf(Color.parseColor("#3DFFE2C2"), Color.parseColor("#0FFFFFFF"))
+        setGradientCenter(0.3f, 0.24f)
+        gradientRadius = dp(18).toFloat()
+        setStroke(dp(1), AdbColor.CIRCLE_BORDER)
+    }
+
+    /** Tombol Kembali: kapsul gelap berisi lingkaran kaca dengan tanda <, lalu tulisan Kembali. */
+    private fun adbBackButton(onClick: () -> Unit): LinearLayout {
+        val circle = FrameLayout(this).apply {
+            background = adbGlassCircle()
+            addView(
+                PathIcon(this@AdbSideloadActivity, Color.WHITE, 2.4f) { adbChevronPath(it, left = true) },
+                FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER)
+            )
+        }
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = adbRowBg(12, AdbColor.BACK_BORDER)
+            setPadding(dp(6), 0, dp(14), 0)
+            addView(circle, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) })
+            addView(textLine(tr("Kembali", "Back"), 14f, medium = true, color = AdbColor.TEXT))
+        }
+        pill.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34))
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            addView(pill)
+            layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
+        }
+    }
+
+    /** Tombol gelap dengan garis pinggir peach, sama seperti REBOOT PERANGKAT di FLASH FILE IMG. */
+    private fun adbGhostButton(label: String, onClick: () -> Unit): TextView =
+        textLine(label, 15f, color = AdbColor.TEXT).apply {
+            typeface = Fonts.bold
+            gravity = Gravity.CENTER
+            background = RippleDrawable(
+                ColorStateList.valueOf(Color.argb(60, 255, 255, 255)),
+                adbRowBg(24, AdbColor.RING_BORDER),
+                null
+            )
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+
+    /** Tombol oranye dengan kilau putih yang berjalan, sama seperti tombol FLASH FILE. Tulisan di tengah tanpa ikon. */
+    private fun adbOrangeCta(label: String, onClick: () -> Unit): FrameLayout {
+        val cta = FrameLayout(this).apply {
+            background = LayerDrawable(arrayOf<Drawable>(
+                GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(AdbColor.ORANGE, AdbColor.PEACH)
+                ).apply { cornerRadius = dp(26).toFloat() },
+                GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(Color.parseColor("#47FFFFFF"), Color.parseColor("#00FFFFFF"))
+                ).apply { cornerRadius = dp(26).toFloat() }
+            ))
+            clipToOutline = true
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+        }
+        val sheen = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(97, 255, 255, 255), Color.argb(0, 255, 255, 255))
+            )
+            layoutParams = FrameLayout.LayoutParams(dp(120), FrameLayout.LayoutParams.MATCH_PARENT)
+            // Mulai dari luar kiri tombol, supaya tidak terlihat sekilas sebelum animasi jalan
+            translationX = -dp(120).toFloat()
+        }
+        cta.addView(sheen)
+        val labelRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            // Efek tekan tetap ada, tanpa latar sendiri agar kilau dan gradasi terlihat
+            background = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, null)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            addView(textLine(label, 16f, color = AdbColor.INK).apply {
+                typeface = Fonts.bold
+                letterSpacing = 0.1f
+            })
+        }
+        cta.addView(labelRow)
+        // Kilau berjalan setelah lebar tombol diketahui
+        cta.post {
+            adbAnimate(sheen, 3200L) { pos ->
+                sheen.translationX = -dp(120).toFloat() + (cta.width + dp(120)).toFloat() * pos
+            }
+        }
+        return cta
+    }
+
+    /** Ikon file: dokumen dengan sudut terlipat, digambar dalam kotak 24 satuan. */
+    private fun adbFileIconPath(s: Float): Path = Path().apply {
+        moveTo(6f * s, 3f * s)
+        lineTo(14f * s, 3f * s)
+        lineTo(18f * s, 7f * s)
+        lineTo(18f * s, 21f * s)
+        lineTo(6f * s, 21f * s)
+        close()
+        moveTo(14f * s, 3f * s)
+        lineTo(14f * s, 7f * s)
+        lineTo(18f * s, 7f * s)
+    }
+
+    /** Tanda panah: kiri untuk Kembali, kanan untuk pilih file. Digambar dalam kotak 24 satuan. */
+    private fun adbChevronPath(s: Float, left: Boolean): Path = Path().apply {
+        if (left) {
+            moveTo(14f * s, 7.5f * s)
+            lineTo(10f * s, 12f * s)
+            lineTo(14f * s, 16.5f * s)
+        } else {
+            moveTo(9f * s, 6f * s)
+            lineTo(15f * s, 12f * s)
+            lineTo(9f * s, 18f * s)
+        }
+    }
+
+    /** Menggerakkan tampilan sesuai waktu nyata, sehingga geraknya rata. Berhenti sendiri saat tampilan lepas dari layar. */
+    private fun adbAnimate(view: View, periodMs: Long, onFrame: (Float) -> Unit) {
+        val startMs = SystemClock.uptimeMillis()
+        view.postOnAnimation(object : Runnable {
+            override fun run() {
+                if (!view.isAttachedToWindow) return
+                val position = ((SystemClock.uptimeMillis() - startMs) % periodMs).toFloat() / periodMs
+                onFrame(position)
+                view.postOnAnimation(this)
+            }
+        })
+    }
+
+    /** Kotak log: gradasi gelap dengan garis oranye, judul "Log" dengan titik oranye, lalu isi log. */
+    private fun adbLogBox(): LinearLayout {
+        val box = makeLog(fill = true)
+        val title = box.getChildAt(0)
+        box.removeViewAt(0)
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6))
+            addView(
+                View(this@AdbSideloadActivity).apply { background = adbOrangeDot() },
+                LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
+            )
+            addView(title)
+        }
+        box.addView(head, 0)
+        (title as? TextView)?.apply {
+            setTextColor(AdbColor.PEACH)
+            textSize = 13f
+            typeface = Fonts.semibold
+        }
+        box.background = adbCardBg(20)
+        box.setPadding(dp(14), dp(12), dp(14), dp(12))
+        return box
+    }
+}
+
+/** Warna layar ADB SIDELOAD. Salinan dari warna FLASH FILE IMG, nilainya sama. */
+private object AdbColor {
+    val ORANGE: Int = Color.parseColor("#FF6900")
+    val PEACH: Int = Color.parseColor("#FFB36B")
+    val PEACH_SOFT: Int = Color.parseColor("#40FFB36B")
+    val INK: Int = Color.parseColor("#0A0F1A")
+    val BG_TOP: Int = Color.parseColor("#3F424B")
+    val BG_BOTTOM: Int = Color.parseColor("#1E2128")
+    val CARD: Int = Color.parseColor("#2A2E37")
+    val SUB: Int = Color.parseColor("#373A43")
+    val SUB_END: Int = Color.parseColor("#2E323B")
+    val LINE_SOFT: Int = Color.parseColor("#17FFFFFF")
+    val DIVIDER: Int = Color.parseColor("#12FFFFFF")
+    val TEXT: Int = Color.parseColor("#E8EAF0")
+    val SEC: Int = Color.parseColor("#B9BFCC")
+    val MUTED: Int = Color.parseColor("#A0A7B5")
+    val GLOW_STRONG: Int = Color.parseColor("#6BFF6900")
+    val GLOW_SOFT: Int = Color.parseColor("#29FF6900")
+    val GLOW_CARD: Int = Color.parseColor("#3DFF6900")
+    val RING_BORDER: Int = Color.parseColor("#8CFFCDA0")
+    val BACK_BORDER: Int = Color.parseColor("#4DFFCDA0")
+    val CIRCLE_BORDER: Int = Color.parseColor("#CCFFCDA0")
+}
+
+/**
+ * Cahaya yang berjalan mengelilingi garis tepi kartu. Salinan dari FlashBeamDrawable di FLASH FILE IMG.
+ * Cahaya bergerak dengan jarak yang sama di setiap titik garis, jadi kecepatannya tetap di lengkungan dan di sisi lurus.
+ */
+private class AdbBeamDrawable(
+    private val radius: Float,
+    private val lineWidth: Float,
+    private val glowWidth: Float,
+    private val glowBlur: Float
+) : Drawable() {
+
+    /** Potongan garis dengan satu warna. uFrom dan uTo adalah jarak di belakang kepala. */
+    private class Piece(val uFrom: Float, val uTo: Float, val color: Int)
+
+    companion object {
+        // Satu putaran: 5 detik
+        private const val PERIOD_MS = 5000L
+        // Panjang sinar di depan kepala dan panjang ekor, sebagai bagian dari keliling
+        private const val AHEAD = 0.02f
+        private const val TAIL = 0.11f
+        // Bagian ekor yang masih terang: 40% dari panjang ekor
+        private const val RAMP = 0.044f
+        private const val CORE_PIECES = 32
+        private const val GLOW_PIECES = 8
+        // Sinar luar memakai alpha 140 (sekitar 0,55)
+        private const val GLOW_ALPHA = 0.549f
+    }
+
+    private val rect = RectF()
+    private val path = Path()
+    private val measure = PathMeasure()
+    private val piece = Path()
+    private var length = 0f
+    private val corePieces = ArrayList<Piece>()
+    private val glowPieces = ArrayList<Piece>()
+    private val startMs = SystemClock.uptimeMillis()
+
+    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = lineWidth
+        strokeCap = Paint.Cap.BUTT
+    }
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = glowWidth
+        strokeCap = Paint.Cap.BUTT
+        maskFilter = BlurMaskFilter(glowBlur, BlurMaskFilter.Blur.NORMAL)
+    }
+
+    override fun onBoundsChange(bounds: Rect) {
+        super.onBoundsChange(bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) {
+            length = 0f
+            return
+        }
+        // Garis digambar di tengah lebarnya, supaya pas di atas garis tepi kartu
+        rect.set(bounds)
+        rect.inset(lineWidth / 2f, lineWidth / 2f)
+        path.reset()
+        path.addRoundRect(rect, radius, radius, Path.Direction.CW)
+        measure.setPath(path, true)
+        length = measure.length
+        corePieces.clear()
+        glowPieces.clear()
+        buildPieces(corePieces, CORE_PIECES, 1f)
+        buildPieces(glowPieces, GLOW_PIECES, GLOW_ALPHA)
+    }
+
+    /** Membagi sinar menjadi potongan kecil, masing-masing dengan warnanya sendiri. */
+    private fun buildPieces(list: MutableList<Piece>, count: Int, alphaMul: Float) {
+        val from = -AHEAD * length
+        val step = (TAIL * length - from) / count
+        for (k in 0 until count) {
+            val u0 = from + step * k
+            val u1 = u0 + step
+            val c = colorAt((u0 + u1) / 2f)
+            val a = (Color.alpha(c) * alphaMul).toInt()
+            list.add(Piece(u0, u1, Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))))
+        }
+    }
+
+    /** Warna sinar pada jarak u dari kepala. Nilai u negatif berarti di depan kepala. */
+    private fun colorAt(u: Float): Int {
+        val ramp = RAMP * length
+        val tail = TAIL * length
+        return when {
+            u < 0f -> {
+                val t = Math.min(1f, -u / (AHEAD * length))
+                Color.argb(alphaByte(1f - t), 255, 236, 214)
+            }
+            u < ramp -> {
+                val t = u / ramp
+                Color.argb(alphaByte(1f - 0.412f * t), 255, (236f - 131f * t).toInt(), (214f - 214f * t).toInt())
+            }
+            else -> {
+                val t = Math.min(1f, (u - ramp) / (tail - ramp))
+                Color.argb(alphaByte(0.588f * (1f - t)), 255, 105, 0)
+            }
+        }
+    }
+
+    private fun alphaByte(a: Float): Int = (a.coerceIn(0f, 1f) * 255f).toInt()
+
+    override fun draw(canvas: Canvas) {
+        if (length <= 0f) return
+        val elapsed = (SystemClock.uptimeMillis() - startMs) % PERIOD_MS
+        // Posisi kepala dalam jarak: satu putaran penuh = satu keliling, jadi kecepatannya sama di mana pun
+        val head = elapsed.toFloat() * length / PERIOD_MS
+        for (p in glowPieces) drawPiece(canvas, p, head, glowPaint)
+        for (p in corePieces) drawPiece(canvas, p, head, corePaint)
+        // Minta gambar berikutnya, supaya cahaya terus berjalan
+        invalidateSelf()
+    }
+
+    private fun drawPiece(canvas: Canvas, p: Piece, head: Float, paint: Paint) {
+        piece.reset()
+        addArc(head - p.uTo, head - p.uFrom)
+        paint.color = p.color
+        canvas.drawPath(piece, paint)
+    }
+
+    /** Menambahkan potongan garis dari jarak a sampai b. Bila melewati titik awal, potongannya dibagi dua. */
+    private fun addArc(a: Float, b: Float) {
+        var s = a % length
+        if (s < 0f) s += length
+        val e = s + (b - a)
+        if (e <= length) {
+            measure.getSegment(s, e, piece, true)
+        } else {
+            measure.getSegment(s, length, piece, true)
+            measure.getSegment(0f, e - length, piece, false)
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {
+        corePaint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        corePaint.colorFilter = colorFilter
+        glowPaint.colorFilter = colorFilter
+    }
+
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
