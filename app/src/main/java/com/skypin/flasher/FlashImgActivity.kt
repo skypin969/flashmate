@@ -775,10 +775,10 @@ class FlashImgActivity : FlasherBase() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = romCard(24, ring = true)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         card.addView(romCaption(tr("Nama partisi", "Partition name")).apply {
-            setPadding(0, 0, 0, dp(6))
+            setPadding(0, 0, 0, dp(4))
         })
         partitionInput = EditText(this).apply {
             hint = tr("contoh: boot, init_boot, vendor_boot, recovery", "example: boot, init_boot, vendor_boot, recovery")
@@ -796,7 +796,7 @@ class FlashImgActivity : FlasherBase() {
         for (rowNames in listOf("boot", "init_boot", "vendor_boot", "recovery").chunked(2)) {
             val chips = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(0, dp(8), 0, 0)
+                setPadding(0, dp(6), 0, 0)
             }
             for ((i, name) in rowNames.withIndex()) {
                 val chip = textLine(name, 13f, medium = true, color = ImgColor.TEXT).apply {
@@ -854,7 +854,7 @@ class FlashImgActivity : FlasherBase() {
         card.addView(
             noteRow,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(10)
+                topMargin = dp(8)
             }
         )
 
@@ -863,7 +863,7 @@ class FlashImgActivity : FlasherBase() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = romRowBg(20)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             isClickable = true
             isFocusable = true
             setOnClickListener { pickFile(REQ_PICK_IMG) }
@@ -899,7 +899,7 @@ class FlashImgActivity : FlasherBase() {
         card.addView(
             pickRow,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(10)
+                topMargin = dp(8)
             }
         )
 
