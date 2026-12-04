@@ -15,6 +15,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -22,6 +23,11 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.style.ForegroundColorSpan
+import android.text.style.MetricAffectingSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -307,6 +313,29 @@ class FlashImgActivity : FlasherBase() {
     private fun romCaption(s: String, color: Int = ImgColor.SEC): TextView =
         textLine(s, 12f, color = color).apply { typeface = Fonts.semibold }
 
+    /** Baris catatan di dalam kartu: teks 12 sp abu-abu terang, tebal 500. */
+    private fun romNoteLine(s: String): TextView = TextView(this).apply {
+        text = romNoteSpan(s)
+        textSize = 12f
+        typeface = Fonts.medium
+        setTextColor(ImgColor.SEC)
+    }
+
+    /** Nama partisi contoh di dalam catatan ditulis dengan JetBrains Mono berwarna oranye muda. */
+    private fun romNoteSpan(s: String): CharSequence {
+        val out = SpannableStringBuilder(s)
+        for (name in listOf("vbmeta", "super", "boot_a", "boot_b")) {
+            var at = s.indexOf(name)
+            while (at >= 0) {
+                val end = at + name.length
+                out.setSpan(ForegroundColorSpan(ImgColor.PEACH), at, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                out.setSpan(FontSpan(Fonts.mono), at, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                at = s.indexOf(name, end)
+            }
+        }
+        return out
+    }
+
     /** Tombol Kembali: kapsul gelap berisi lingkaran kaca dengan tanda <, lalu tulisan Kembali. */
     private fun romBackButton(onClick: () -> Unit): LinearLayout {
         val circle = FrameLayout(this).apply {
@@ -549,9 +578,47 @@ class FlashImgActivity : FlasherBase() {
             card.addView(chips)
         }
 
-        card.addView(romCaption(tr("File .img", ".img file")).apply {
-            setPadding(0, dp(14), 0, dp(6))
-        })
+        // Catatan di atas PILIH FILE: cara isi nama partisi yang tidak ada di daftar, dan cara pilih slot tidak aktif
+        val noteRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        noteRow.addView(
+            PathIcon(this@FlashImgActivity, ImgColor.PEACH, 2.2f) { infoIconPath(it) },
+            LinearLayout.LayoutParams(dp(14), dp(14)).apply {
+                topMargin = dp(1)
+                marginEnd = dp(10)
+            }
+        )
+        val noteText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        noteText.addView(
+            romNoteLine(
+                tr(
+                    "Untuk flash file yang tidak ada di sini, bisa langsung ketik di bagian nama partisi itu sesuai nama partisi yang ingin Anda flash, misalnya vbmeta atau super, sesuaikan dengan nama partisi yang ingin Anda flash.",
+                    "For a file that is not listed here, type the partition name directly in the partition name field, for example vbmeta or super, according to the partition you want to flash."
+                )
+            ),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+        noteText.addView(
+            romNoteLine(
+                tr(
+                    "Dan jika ingin flash ke slot yang tidak aktif, bisa Anda ketik misalnya boot_a atau boot_b.",
+                    "To flash to the inactive slot, type for example boot_a or boot_b."
+                )
+            ),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            }
+        )
+        noteRow.addView(noteText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(
+            noteRow,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        )
 
         // Baris PILIH FILE: ubin oranye dengan ikon file, keterangan file, dan panah lingkaran kaca
         val pickRow = LinearLayout(this).apply {
@@ -1004,6 +1071,26 @@ private fun chevronPath(s: Float, left: Boolean): Path = Path().apply {
         moveTo(9f * s, 6f * s)
         lineTo(15f * s, 12f * s)
         lineTo(9f * s, 18f * s)
+    }
+}
+
+/** Ikon info: lingkaran dengan garis dan titik di dalamnya, digambar dalam kotak 24 satuan. */
+private fun infoIconPath(s: Float): Path = Path().apply {
+    addCircle(12f * s, 12f * s, 9.5f * s, Path.Direction.CW)
+    moveTo(12f * s, 11f * s)
+    lineTo(12f * s, 16.5f * s)
+    moveTo(12f * s, 7.6f * s)
+    lineTo(12f * s, 7.61f * s)
+}
+
+/** Mengganti font satu bagian teks. Ukuran dan warnanya tetap. */
+private class FontSpan(private val face: Typeface) : MetricAffectingSpan() {
+    override fun updateDrawState(tp: TextPaint) {
+        tp.typeface = face
+    }
+
+    override fun updateMeasureState(tp: TextPaint) {
+        tp.typeface = face
     }
 }
 
