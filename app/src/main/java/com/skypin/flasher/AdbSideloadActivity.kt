@@ -1,5 +1,6 @@
 package com.skypin.flasher
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.BlurMaskFilter
@@ -21,6 +22,10 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.style.MetricAffectingSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -275,50 +280,94 @@ class AdbSideloadActivity : FlasherBase() {
         setContentView(root)
     }
 
-    /** Satu baris langkah di kartu petunjuk. Jarak atas 4 dp, sama seperti FLASH FILE IMG. */
-    private fun stepLine(s: String): TextView = textLine(s, 10f, color = AdbColor.TEXT).apply {
-        setPadding(0, dp(4), 0, 0)
-        layoutParams = lp()
+    /**
+     * Satu langkah di kartu petunjuk: lingkaran nomor 20 dp dengan gaya tombol Kembali, lalu teks 12 sp tebal 700.
+     * Jarak atas dan bawah 4 dp, kecuali baris pertama (tanpa jarak atas) dan baris terakhir (tanpa jarak bawah).
+     */
+    private fun stepLine(nomor: Int, teks: CharSequence, first: Boolean, last: Boolean): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+            setPadding(0, if (first) 0 else dp(4), 0, if (last) 0 else dp(4))
+            layoutParams = lp()
+            addView(
+                FrameLayout(this@AdbSideloadActivity).apply {
+                    background = adbGlassCircle()
+                    addView(
+                        textLine("$nomor", 11f, medium = true, color = Color.WHITE).apply { gravity = Gravity.CENTER },
+                        FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                    )
+                },
+                LinearLayout.LayoutParams(dp(20), dp(20)).apply {
+                    topMargin = -dp(1)
+                    marginEnd = dp(8)
+                }
+            )
+            addView(
+                textLine("", 12f, medium = true, color = AdbColor.TEXT).apply {
+                    text = teks
+                    // Jarak antar baris 18 dp, seperti line-height di mockup
+                    setLineSpacing(1.6f * resources.displayMetrics.density, 1f)
+                },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+        }
+
+    /** Teks langkah. Nama tombol di [nama] ditulis tebal 800 berwarna peach, seperti di mockup. */
+    private fun stepText(teks: String, vararg nama: String): CharSequence {
+        val sb = SpannableStringBuilder(teks)
+        for (n in nama) {
+            val at = teks.indexOf(n)
+            if (at >= 0) sb.setSpan(AdbNameSpan(), at, at + n.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return sb
     }
 
     /**
      * Langkah sebelum kirim. Zip ROM pertama: factory reset di recovery, pasang kabel dengan pengisian daya terbalik, lalu Apply from ADB.
      * Zip MindTheGapps (putaran kedua): Apply from ADB lagi di HP target, lalu pilih Yes saat diminta.
+     * Nomor langkah tidak ditulis di teks (nomornya ada di lingkaran). Nama tombol ditebalkan.
      */
-    private fun guideLines(): List<String> =
-        if (isMindTheGapps(zipName)) {
+    private fun guideLines(): List<CharSequence> {
+        val cek = tr("CEK ADB SIDELOAD", "CHECK ADB SIDELOAD")
+        val jalankan = tr("JALANKAN", "RUN")
+        return if (isMindTheGapps(zipName)) {
             listOf(
-                tr("1. Di ${deviceLabel()} (recovery), pilih Apply update → Apply from ADB",
-                    "1. on ${deviceLabel()} (recovery), choose Apply update → Apply from ADB"),
-                tr("2. Di sini, tekan CEK ADB SIDELOAD (setujui popup izin USB jika muncul), lalu JALANKAN",
-                    "2. here, press CHECK ADB SIDELOAD (approve the USB popup if it appears), then RUN"),
-                tr("3. Saat di ${deviceLabel()} muncul \"Install anyway?\", pilih Yes",
-                    "3. when ${deviceLabel()} shows \"Install anyway?\", choose Yes")
+                stepText(tr("Di ${deviceLabel()} (recovery), pilih Apply update → Apply from ADB",
+                    "On ${deviceLabel()} (recovery), choose Apply update → Apply from ADB")),
+                stepText(tr("Di sini, tekan $cek (setujui popup izin USB jika muncul), lalu $jalankan",
+                    "Here, press $cek (approve the USB popup if it appears), then $jalankan"), cek, jalankan),
+                stepText(tr("Saat di ${deviceLabel()} muncul \"Install anyway?\", pilih Yes",
+                    "When ${deviceLabel()} shows \"Install anyway?\", choose Yes"))
             )
         } else {
+            val pilih = tr("PILIH FILE ZIP", "PICK ZIP FILE")
             listOf(
-                tr("1. Di recovery pilih: Factory reset, lalu konfirmasi (hanya untuk pemasangan rom pertama)",
-                    "1. In recovery choose: Factory reset, then confirm (only for the first rom install)"),
-                tr("2. Selanjutnya pasang kabel, ketuk notifikasi \"Mengisi daya perangkat ini\", lalu pilih: \"pengisian daya terbalik\".",
-                    "2. Next connect the cable, tap the \"Charging this device\" notification, then choose: \"reverse charging\"."),
-                tr("3. Lalu pilih: Apply update → Apply from ADB",
-                    "3. Then choose: Apply update → Apply from ADB"),
-                tr("4. Kembali ke sini, tekan CEK ADB SIDELOAD (setujui popup izin USB jika muncul), lalu PILIH FILE ZIP, lalu JALANKAN, lihat log di bawah.",
-                    "4. come back here, press CHECK ADB SIDELOAD (approve the USB popup if it appears), then PICK ZIP FILE, then RUN, and check the log below.")
+                stepText(tr("Di recovery pilih: Factory reset, lalu konfirmasi (hanya untuk pemasangan rom pertama)",
+                    "In recovery choose: Factory reset, then confirm (only for the first rom install)")),
+                stepText(tr("Selanjutnya pasang kabel, ketuk notifikasi \"Mengisi daya perangkat ini\", lalu pilih: \"pengisian daya terbalik\".",
+                    "Next connect the cable, tap the \"Charging this device\" notification, then choose: \"reverse charging\".")),
+                stepText(tr("Lalu pilih: Apply update → Apply from ADB",
+                    "Then choose: Apply update → Apply from ADB")),
+                stepText(tr("Kembali ke sini, tekan $cek (setujui popup izin USB jika muncul), lalu $pilih, lalu $jalankan, lihat log di bawah.",
+                    "Come back here, press $cek (approve the USB popup if it appears), then $pilih, then $jalankan, and check the log below."),
+                    cek, pilih, jalankan)
             )
         }
+    }
 
-    /** Mengisi ulang petunjuk. Antar langkah diberi garis tipis, sama seperti FLASH FILE IMG. */
+    /** Mengisi ulang petunjuk. Tiap langkah punya lingkaran nomor, dan antar langkah ada garis tipis mulai dari teks (28 dp). */
     private fun renderGuide() {
         guideSteps.removeAllViews()
-        guideLines().forEachIndexed { i, s ->
+        val steps = guideLines()
+        steps.forEachIndexed { i, teks ->
             if (i > 0) {
                 guideSteps.addView(
                     View(this).apply { setBackgroundColor(AdbColor.DIVIDER) },
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { marginStart = dp(28) }
                 )
             }
-            guideSteps.addView(stepLine(s))
+            guideSteps.addView(stepLine(i + 1, teks, first = i == 0, last = i == steps.lastIndex))
         }
     }
 
@@ -683,7 +732,7 @@ class AdbSideloadActivity : FlasherBase() {
             setOnClickListener { onClick() }
         }
 
-    /** Tombol oranye dengan kilau putih yang berjalan, sama seperti tombol FLASH FILE. Tulisan di tengah tanpa ikon. */
+    /** Tombol oranye dengan kilau putih yang berjalan, sama seperti tombol FLASH FILE. Tulisan di tengah, dengan ikon kilat di kiri dan kanan. */
     private fun adbOrangeCta(label: String, onClick: () -> Unit): FrameLayout {
         val cta = FrameLayout(this).apply {
             background = LayerDrawable(arrayOf<Drawable>(
@@ -720,10 +769,19 @@ class AdbSideloadActivity : FlasherBase() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
+            // Ikon kilat di kiri dan kanan tulisan, jaraknya 9 dp dari tulisan
+            addView(
+                AdbBoltView(this@AdbSideloadActivity, AdbColor.INK),
+                LinearLayout.LayoutParams(dp(10), dp(12)).apply { marginEnd = dp(9) }
+            )
             addView(textLine(label, 16f, color = AdbColor.INK).apply {
                 typeface = Fonts.bold
                 letterSpacing = 0.1f
             })
+            addView(
+                AdbBoltView(this@AdbSideloadActivity, AdbColor.INK),
+                LinearLayout.LayoutParams(dp(10), dp(12)).apply { marginStart = dp(9) }
+            )
         }
         cta.addView(labelRow)
         // Kilau berjalan setelah lebar tombol diketahui
@@ -823,6 +881,57 @@ private object AdbColor {
     val RING_BORDER: Int = Color.parseColor("#8CFFCDA0")
     val BACK_BORDER: Int = Color.parseColor("#4DFFCDA0")
     val CIRCLE_BORDER: Int = Color.parseColor("#CCFFCDA0")
+}
+
+/**
+ * Ikon kilat garis tipis untuk tombol JALANKAN, sama dengan opsi I di mockup.
+ * Kotaknya 10 x 12 dp dengan gambar di tengah: tinggi tinta 11,5 dp (sama dengan tinggi huruf), garis 1,0 dp,
+ * dan naik 0,75 dp supaya sejajar dengan huruf.
+ */
+private class AdbBoltView(context: Context, private val ink: Int) : View(context) {
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        color = ink
+    }
+    private val path = Path()
+
+    override fun onDraw(canvas: Canvas) {
+        val d = resources.displayMetrics.density
+        val garis = 1.0f * d                       // tebal garis dalam px
+        val skala = (11.5f * d - garis) / 20f     // px untuk setiap satuan gambar; kilat setinggi 20 satuan
+        val cx = width / 2f
+        val cy = height / 2f - 0.75f * d          // pusat gambar, naik 0,75 dp
+        paint.strokeWidth = garis
+        // Titik kilat dalam satuan gambar; pusat kilat ada di (12, 12)
+        val xs = floatArrayOf(13f, 3f, 12f, 11f, 21f, 12f)
+        val ys = floatArrayOf(2f, 14f, 14f, 22f, 10f, 10f)
+        path.rewind()
+        for (i in xs.indices) {
+            val x = cx + (xs[i] - 12f) * skala
+            val y = cy + (ys[i] - 12f) * skala
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        canvas.drawPath(path, paint)
+    }
+}
+
+/** Nama tombol di teks langkah: tulisan 800 berwarna peach, seperti di mockup. */
+private class AdbNameSpan : MetricAffectingSpan() {
+    override fun updateDrawState(tp: TextPaint) {
+        paintName(tp)
+    }
+
+    override fun updateMeasureState(tp: TextPaint) {
+        paintName(tp)
+    }
+
+    private fun paintName(tp: TextPaint) {
+        tp.typeface = Fonts.bold
+        tp.color = AdbColor.PEACH
+    }
 }
 
 /**
