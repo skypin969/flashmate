@@ -282,7 +282,7 @@ class AdbSideloadActivity : FlasherBase() {
     }
 
     /**
-     * Satu langkah di kartu petunjuk: lingkaran nomor 20 dp dengan gaya tombol Kembali, lalu teks 10 sp tebal 700.
+     * Satu langkah di kartu petunjuk: lingkaran nomor 16 dp dengan gaya tombol Kembali, lalu teks 10 sp tebal 700.
      * Jarak atas dan bawah 4 dp, kecuali baris pertama (tanpa jarak atas) dan baris terakhir (tanpa jarak bawah).
      */
     private fun stepLine(nomor: Int, teks: CharSequence, first: Boolean, last: Boolean): LinearLayout =
@@ -291,9 +291,6 @@ class AdbSideloadActivity : FlasherBase() {
             gravity = Gravity.TOP
             setPadding(0, if (first) 0 else dp(4), 0, if (last) 0 else dp(4))
             layoutParams = lp()
-            // Lingkaran naik 2 dp dari tepi baris pertama, jadi tidak boleh dipotong
-            clipChildren = false
-            clipToPadding = false
             addView(
                 FrameLayout(this@AdbSideloadActivity).apply {
                     background = adbGlassCircle()
@@ -302,9 +299,9 @@ class AdbSideloadActivity : FlasherBase() {
                         FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
                     )
                 },
-                LinearLayout.LayoutParams(dp(20), dp(20)).apply {
-                    // Lingkaran naik 2 dp, sejajar dengan baris pertama tulisan 10 sp
-                    topMargin = -dp(2)
+                LinearLayout.LayoutParams(dp(16), dp(16)).apply {
+                    // Lingkaran nomor 1 turun 1 dp. Lingkaran lain mulai tepat di tepi atas barisnya
+                    topMargin = if (first) dp(1) else 0
                     marginEnd = dp(8)
                 }
             )
@@ -361,7 +358,7 @@ class AdbSideloadActivity : FlasherBase() {
         }
     }
 
-    /** Mengisi ulang petunjuk. Tiap langkah punya lingkaran nomor, dan antar langkah ada garis tipis mulai dari teks (28 dp). */
+    /** Mengisi ulang petunjuk. Tiap langkah punya lingkaran nomor, dan antar langkah ada garis tipis mulai dari teks (24 dp). */
     private fun renderGuide() {
         guideSteps.removeAllViews()
         val steps = guideLines()
@@ -369,7 +366,7 @@ class AdbSideloadActivity : FlasherBase() {
             if (i > 0) {
                 guideSteps.addView(
                     View(this).apply { setBackgroundColor(AdbColor.DIVIDER) },
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { marginStart = dp(28) }
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { marginStart = dp(24) }
                 )
             }
             guideSteps.addView(stepLine(i + 1, teks, first = i == 0, last = i == steps.lastIndex))
