@@ -105,21 +105,13 @@ class AdbSideloadActivity : FlasherBase() {
         }
         content.addView(topRow)
 
-        // Judul bergradasi oranye, lalu keterangan dan nama perangkat di bawahnya
+        // Judul bergradasi oranye, lalu nama perangkat di bawahnya
         val titleBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(4), 0, 0)
         }
         titleBlock.addView(textLine("ADB SIDELOAD", 22f, medium = true).apply {
             adbGradientText(this)
-        })
-        titleBlock.addView(textLine(
-            tr("Kirim file zip dari recovery melalui adb", "send a .zip file from recovery over adb"),
-            13f,
-            color = AdbColor.MUTED
-        ).apply {
-            typeface = Fonts.semibold
-            setPadding(0, dp(6), 0, 0)
         })
         deviceLine = textLine("", 13f, color = AdbColor.SEC).apply {
             typeface = Fonts.semibold
@@ -150,12 +142,8 @@ class AdbSideloadActivity : FlasherBase() {
         guideFrame = adbFrame(guideCard, 24).apply { layoutParams = lp(top = 12) }
         content.addView(guideFrame)
 
-        // Kartu pilih file: label, baris PILIH FILE ZIP, dan CEK ADB SIDELOAD di dalam kartu yang sama
+        // Kartu pilih file: baris PILIH FILE ZIP dan CEK ADB SIDELOAD di dalam kartu yang sama
         val pickCard = adbCard()
-        pickCard.addView(textLine(tr("File zip", "Zip file"), 12f, color = AdbColor.SEC).apply {
-            typeface = Fonts.semibold
-            setPadding(0, 0, 0, dp(6))
-        })
         val pickRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -190,9 +178,7 @@ class AdbSideloadActivity : FlasherBase() {
         pickRow.addView(glass, LinearLayout.LayoutParams(dp(30), dp(30)))
         pickCard.addView(
             pickRow,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(10)
-            }
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         )
         // CEK ADB SIDELOAD di dalam kartu yang sama, gayanya seperti tombol REBOOT PERANGKAT
         pickCard.addView(
