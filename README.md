@@ -1,24 +1,24 @@
 # Flashmate
 
-Aplikasi Android untuk flash HP Xiaomi lewat kabel OTG. Satu HP dipakai sebagai pengendali yang menjalankan Flashmate, dan HP lainnya sebagai perangkat target.
+Aplikasi Android untuk flash hp Xiaomi lewat kabel OTG. Satu hp dipakai sebagai pengendali yang menjalankan Flashmate, dan hp lainnya sebagai perangkat target.
 
 ## Peringatan
 
-- Flash bisa menghapus semua data di HP target. Buat cadangan dulu.
-- Untuk flash fastboot, bootloader HP target harus sudah terbuka.
+- Flash bisa menghapus semua data di hp target. Buat cadangan dulu.
+- Untuk flash fastboot, bootloader hp target harus sudah terbuka.
 - Gunakan dengan risiko sendiri. Pembuat aplikasi tidak bertanggung jawab atas kerusakan atau kehilangan data.
-- Mode Uji pada FLASH FASTBOOT ROM bisa dipakai untuk mencoba alur tanpa mengirim data ke HP target.
+- Mode Uji pada FLASH FASTBOOT ROM bisa dipakai untuk mencoba alur tanpa mengirim data ke hp target.
 
 ## Kebutuhan
 
-- Dua HP Android 7.0 ke atas.
+- Dua hp Android 7.0 ke atas.
 - Kabel OTG dan kabel data.
 
 ## Menu
 
-- **FLASH FILE IMG:** flash satu file image, misalnya boot, init_boot, vendor_boot, atau recovery, ke HP target yang berada di mode fastboot.
+- **FLASH FILE IMG:** flash satu file image, misalnya boot, init_boot, vendor_boot, atau recovery, ke hp target yang berada di mode fastboot.
 - **FLASH FASTBOOT ROM:** flash ROM fastboot lengkap. Ada pemeriksaan file ROM dan Mode Uji.
-- **ADB SIDELOAD:** kirim file ZIP ke HP target yang berada di mode sideload.
+- **ADB SIDELOAD:** kirim file ZIP ke hp target yang berada di mode sideload.
 
 ## Tampilan
 
@@ -38,21 +38,21 @@ Aplikasi Android untuk flash HP Xiaomi lewat kabel OTG. Satu HP dipakai sebagai 
 
 - **Redmi Note 15 4G (spinel)** sebagai target:
   - FLASH FILE IMG: boot dan vendor_boot dari file ROM 302.0. HP menyala normal.
-  - FLASH FASTBOOT ROM HyperOS 3.0.302.0.WPGMIXM: Hasilnya OK, HP menyala normal.
+  - FLASH FASTBOOT ROM HyperOS 3.0.302.0.WPGMIXM: Hasilnya OK, hp menyala normal.
 
 - **Poco X7 5G (malachite)** sebagai target:
-  - FLASH FILE IMG: boot, init_boot, dan vendor_boot. Hasilnya OK, HP menyala normal.
+  - FLASH FILE IMG: boot, init_boot, dan vendor_boot. Hasilnya OK, hp menyala normal.
   - FLASH FASTBOOT ROM:
-    - Dari ROM custom ke HyperOS 2.0.208.0.VOOMIXM. Hasil OK, HP menyala normal.
-    - Dari ROM custom ke HyperOS 3.0.305.0.WOOMIXM. Hasil OK, HP menyala normal.
-    - Dari HyperOS 2.0.208.0.VOOMIXM ke HyperOS 3.0.305.0.WOOMIXM. Hasil OK, HP menyala normal.
-    - Dari HyperOS 3.0.305.0.WOOMIXM ke HyperOS 2.0.208.0.VOOMIXM. Hasil OK, HP menyala normal.
-  - ADB SIDELOAD: LineageOS 24.0 terpasang dengan "Install completed with status 0", dan HP menyala normal (12 November 2026). MindTheGApps juga terpasang (11 November) setelah memilih Yes pada "Install anyway?".
+    - Dari ROM custom ke HyperOS 2.0.208.0.VOOMIXM. Hasil OK, hp menyala normal.
+    - Dari ROM custom ke HyperOS 3.0.305.0.WOOMIXM. Hasil OK, hp menyala normal.
+    - Dari HyperOS 2.0.208.0.VOOMIXM ke HyperOS 3.0.305.0.WOOMIXM. Hasil OK, hp menyala normal.
+    - Dari HyperOS 3.0.305.0.WOOMIXM ke HyperOS 2.0.208.0.VOOMIXM. Hasil OK, hp menyala normal.
+  - ADB SIDELOAD: LineageOS 24.0 terpasang dengan "Install completed with status 0", dan hp menyala normal (12 November 2026). MindTheGApps juga terpasang (11 November) setelah memilih Yes pada "Install anyway?".
 
 ## Batasan
 
-- Baru diuji di dua HP. Hasilnya bisa berbeda di HP lain.
-- ADB SIDELOAD untuk zip di atas 2 GB belum diuji di HP.
+- Baru diuji di dua hp. Hasilnya bisa berbeda di hp lain.
+- ADB SIDELOAD untuk zip di atas 2 GB belum diuji di hp.
 
 ## Cara pasang
 

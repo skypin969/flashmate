@@ -450,7 +450,7 @@ abstract class FlasherBase : Activity() {
         val (dev, iface) = findFastboot(usb)
             ?: throw FastbootException(
                 tr(
-                    "Perangkat fastboot tidak ditemukan. Pastikan HP target masuk mode fastboot dan kabel OTG terpasang.",
+                    "Perangkat fastboot tidak ditemukan. Pastikan hp target masuk mode fastboot dan kabel OTG terpasang.",
                     "The fastboot device not found. Make sure the target phone is in fastboot mode and the OTG cable is connected."
                 )
             )
@@ -485,7 +485,7 @@ abstract class FlasherBase : Activity() {
         val (dev, iface) = findAdb(usb)
             ?: throw AdbException(
                 tr(
-                    "Perangkat ADB tidak ditemukan. Pastikan HP target sudah di recovery dan memilih Apply from ADB, serta kabel OTG terpasang.",
+                    "Perangkat ADB tidak ditemukan. Pastikan hp target sudah di recovery dan memilih Apply from ADB, serta kabel OTG terpasang.",
                     "ADB device not found. Make sure the target phone is in recovery with Apply from ADB selected, and the OTG cable is connected."
                 ) + "\n" + tr("Perangkat USB yang terbaca:", "USB devices seen:") + "\n" + usbDump(usb)
             )

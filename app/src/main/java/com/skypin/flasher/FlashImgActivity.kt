@@ -154,7 +154,7 @@ class FlashImgActivity : FlasherBase() {
         val slotLine = TextView(this).apply {
             text = if (hasSlotSuffix) {
                 tr(
-                    "Nama ini sudah menyebut slotnya, jadi file ditulis ke slot yang Anda ketik, bukan ke slot yang sedang dipakai hp.",
+                    "Nama ini sudah menyebut slotnya, jadi file ditulis ke slot yang anda ketik, bukan ke slot yang sedang dipakai hp.",
                     "The name already includes the slot, so the file is written to the slot you typed, not to the slot the phone is using."
                 )
             } else {
@@ -456,7 +456,7 @@ class FlashImgActivity : FlasherBase() {
     private fun onReboot() {
         runTask(tr("Reboot perangkat", "Reboot device")) {
             withFastboot { fb -> fb.reboot() }
-            log(tr("Perintah reboot dikirim.", "Reboot command sent."))
+            log(tr("Perintah reboot dikirim.", "Command reboot sent."))
         }
     }
 
@@ -831,7 +831,7 @@ class FlashImgActivity : FlasherBase() {
         noteText.addView(
             romNoteLine(
                 tr(
-                    "Untuk flash file yang tidak ada di sini, bisa langsung ketik di bagian nama partisi itu sesuai nama partisi yang ingin Anda flash, misalnya vbmeta atau super, sesuaikan dengan nama partisi yang ingin Anda flash.",
+                    "Untuk flash file yang tidak ada di sini, bisa langsung ketik di bagian nama partisi itu sesuai nama partisi yang ingin anda flash, misalnya vbmeta atau super, sesuaikan dengan nama partisi yang ingin anda flash.",
                     "For a file that is not listed here, type the partition name directly in the partition name field, for example vbmeta or super, according to the partition you want to flash."
                 )
             ),
@@ -840,7 +840,7 @@ class FlashImgActivity : FlasherBase() {
         noteText.addView(
             romNoteLine(
                 tr(
-                    "Dan jika ingin flash ke slot A atau B, bisa Anda ketik setelah nama partisi, seperti boot_a atau boot_b. " +
+                    "Dan jika ingin flash ke slot A atau B, bisa anda ketik setelah nama partisi, seperti boot_a atau boot_b. " +
                         "Jika tanpa akhiran _a atau _b, maka file di-flash ke slot aktif untuk partisi yang punya slot.",
                     "To flash to slot A or B, type it after the partition name, such as boot_a or boot_b. " +
                         "If the name has no _a or _b ending, the file is flashed to the active slot for partitions that have slots."

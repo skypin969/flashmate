@@ -179,7 +179,7 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
             if (m.cmd == ADB_OKAY && m.arg1 == ADB_LOCAL_ID) return m.arg0
             if (m.cmd == ADB_CLSE) {
                 throw AdbException(
-                    tr("Recovery menolak sideload. Pastikan HP target di recovery dan sudah memilih Apply from ADB.",
+                    tr("Recovery menolak sideload. Pastikan hp target di recovery dan sudah memilih Apply from ADB.",
                         "Recovery refused sideload. Make sure the target is in recovery and Apply from ADB is selected.")
                 )
             }

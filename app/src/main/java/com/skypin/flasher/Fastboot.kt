@@ -179,7 +179,7 @@ fun readMaxDownload(query: () -> FbResp): Long {
     } catch (e: FastbootRejected) {
         throw FastbootException(
             tr("Bootloader menolak max-download-size (${e.message}). Flash dibatalkan karena batas kiriman tidak diketahui. ", "The bootloader rejected max-download-size (${e.message}). Flash cancelled because the send limit is unknown. ") +
-                tr("Untuk HP ini, coba cara manual lewat fastboot di Termux.", "For this phone, try the manual way with fastboot in Termux.")
+                tr("Untuk hp ini, coba cara manual lewat fastboot di Termux.", "For this phone, try the manual way with fastboot in Termux.")
         )
     } catch (e: FastbootException) {
         throw FastbootException(
@@ -192,7 +192,7 @@ fun readMaxDownload(query: () -> FbResp): Long {
             tr("max-download-size tidak bisa dibaca sebagai 0x... (jawaban: ", "max-download-size could not be read as 0x... (answer: ") +
                 (if (raw.isBlank()) tr("kosong", "empty") else "\"${raw.trim()}\"") +
                 tr("). Flash dibatalkan karena batas kiriman tidak diketahui. ", "). Flash cancelled because the send limit is unknown. ") +
-                tr("Untuk HP ini, coba cara manual lewat fastboot di Termux.", "For this phone, try the manual way with fastboot in Termux.")
+                tr("Untuk hp ini, coba cara manual lewat fastboot di Termux.", "For this phone, try the manual way with fastboot in Termux.")
         )
 }
 
