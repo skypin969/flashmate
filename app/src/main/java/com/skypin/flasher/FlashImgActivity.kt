@@ -373,9 +373,92 @@ class FlashImgActivity : FlasherBase() {
         return box
     }
 
+    /** Baris hasil: garis tipis di atas, label di kiri, dan nilai JetBrains Mono di kanan. Mengembalikan TextView nilainya. */
+    private fun resultKvRow(parent: LinearLayout, label: String): TextView {
+        parent.addView(
+            View(this).apply { setBackgroundColor(ImgColor.DIVIDER) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        )
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(1), dp(4), dp(1), dp(4))
+        }
+        row.addView(textLine(label, 13f, color = ImgColor.SEC).apply {
+            typeface = Fonts.medium
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val value = textLine("", 13f, color = ImgColor.TEXT, mono = true)
+        row.addView(value)
+        parent.addView(row)
+        return value
+    }
+
+    /** Tombol oranye dengan kilau putih yang berjalan, sama seperti tombol FLASH FILE. */
+    private fun romOrangeButton(label: String, onClick: () -> Unit): FrameLayout {
+        val cta = FrameLayout(this).apply {
+            background = LayerDrawable(arrayOf<Drawable>(
+                GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(ImgColor.ORANGE, ImgColor.PEACH)
+                ).apply { cornerRadius = dp(24).toFloat() },
+                GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(Color.parseColor("#47FFFFFF"), Color.parseColor("#00FFFFFF"))
+                ).apply { cornerRadius = dp(24).toFloat() }
+            ))
+            clipToOutline = true
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+        }
+        val sheen = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(97, 255, 255, 255), Color.argb(0, 255, 255, 255))
+            )
+            layoutParams = FrameLayout.LayoutParams(dp(120), FrameLayout.LayoutParams.MATCH_PARENT)
+            // Mulai dari luar kiri tombol, supaya tidak terlihat sekilas sebelum animasi jalan
+            translationX = -dp(120).toFloat()
+        }
+        cta.addView(sheen)
+        val labelRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, null)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            addView(textLine(label, 15f, color = ImgColor.INK).apply { typeface = Fonts.bold })
+        }
+        cta.addView(labelRow)
+        // Kilau berjalan setelah lebar tombol diketahui, sama seperti tombol FLASH FILE
+        cta.post {
+            animateByRealTime(sheen, 3200L) { pos ->
+                sheen.translationX = -dp(120).toFloat() + (cta.width + dp(120)).toFloat() * pos
+            }
+        }
+        return cta
+    }
+
+    /** Tombol gelap dengan garis pinggir peach, untuk aksi kedua di layar hasil. */
+    private fun romGhostButton(label: String, onClick: () -> Unit): TextView =
+        textLine(label, 15f, color = ImgColor.TEXT).apply {
+            typeface = Fonts.bold
+            gravity = Gravity.CENTER
+            background = RippleDrawable(
+                ColorStateList.valueOf(Color.argb(60, 255, 255, 255)),
+                romRowBg(24, ImgColor.RING_BORDER),
+                null
+            )
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+
     /** Susunan layar: tombol Kembali, judul, form, tombol FLASH FILE, hasil, dan log. Gaya mengikuti FLASH FASTBOOT ROM. */
     private fun buildUi() {
-        val p = pal()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(8))
@@ -591,16 +674,59 @@ class FlashImgActivity : FlasherBase() {
         formPanel.addView(flashFrame)
         content.addView(formPanel)
 
-        // Kartu hasil: tampil setelah flash selesai, isinya tidak berubah
-        resultPanel = box()
-        resultPanel.visibility = View.GONE
-        resultPanel.addView(textLine(tr("Flash Berhasil", "Flash Successful"), 16f, medium = true, color = p.okText))
-        resultPart = kvRow(resultPanel, tr("partisi", "partition"))
-        resultSlot = kvRow(resultPanel, tr("slot aktif", "active slot"))
-        resultFile = kvRow(resultPanel, "file")
-        resultPanel.addView(btn(tr("FLASH FILE LAIN", "FLASH ANOTHER FILE"), BtnStyle.PRIMARY) { resetForm() })
-        resultPanel.addView(btn(tr("REBOOT PERANGKAT", "REBOOT DEVICE"), BtnStyle.PRIMARY) { onReboot() })
-        content.addView(resultPanel)
+        // Hasil flash: kartu dengan garis berjalan, lalu dua tombol di bawah kartu. Tampil setelah flash selesai.
+        resultPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val resultCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = romCard(22, ring = true)
+            setPadding(dp(15), dp(14), dp(15), dp(13))
+        }
+        val resultTitle = textLine(tr("Flash Berhasil", "Flash Successful"), 16f).apply { typeface = Fonts.bold }
+        romGradientText(resultTitle)
+        val resultDot = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(ImgColor.ORANGE, ImgColor.PEACH)
+            ).apply { shape = GradientDrawable.OVAL }
+        }
+        val resultHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(1))
+            addView(resultDot, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) })
+            addView(resultTitle)
+        }
+        resultCard.addView(resultHead)
+        resultPart = resultKvRow(resultCard, tr("partisi", "partition"))
+        resultSlot = resultKvRow(resultCard, tr("slot aktif", "active slot"))
+        resultFile = resultKvRow(resultCard, "file")
+        val resultFrame = FrameLayout(this).apply {
+            clipChildren = false
+            addView(
+                resultCard,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+            )
+            addView(romBeam(22))
+        }
+        resultPanel.addView(
+            resultFrame,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+        resultPanel.addView(
+            romOrangeButton(tr("FLASH FILE LAIN", "FLASH ANOTHER FILE")) { resetForm() },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(12) }
+        )
+        resultPanel.addView(
+            romGhostButton(tr("REBOOT PERANGKAT", "REBOOT DEVICE")) { onReboot() },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) }
+        )
+        content.addView(
+            resultPanel,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
 
         // Halaman: isi di atas, lalu kotak log dengan tinggi tetap seperti FLASH FASTBOOT ROM
         val scroll = ScrollView(this).apply { addView(content) }
