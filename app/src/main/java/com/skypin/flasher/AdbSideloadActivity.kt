@@ -142,6 +142,7 @@ class AdbSideloadActivity : FlasherBase() {
         guideSteps = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = lp()
+            clipChildren = false
         }
         guideCard.addView(guideSteps)
         guideFrame = adbFrame(guideCard, 24).apply { layoutParams = lp(top = 12) }
@@ -281,7 +282,7 @@ class AdbSideloadActivity : FlasherBase() {
     }
 
     /**
-     * Satu langkah di kartu petunjuk: lingkaran nomor 20 dp dengan gaya tombol Kembali, lalu teks 12 sp tebal 700.
+     * Satu langkah di kartu petunjuk: lingkaran nomor 20 dp dengan gaya tombol Kembali, lalu teks 10 sp tebal 700.
      * Jarak atas dan bawah 4 dp, kecuali baris pertama (tanpa jarak atas) dan baris terakhir (tanpa jarak bawah).
      */
     private fun stepLine(nomor: Int, teks: CharSequence, first: Boolean, last: Boolean): LinearLayout =
@@ -290,6 +291,9 @@ class AdbSideloadActivity : FlasherBase() {
             gravity = Gravity.TOP
             setPadding(0, if (first) 0 else dp(4), 0, if (last) 0 else dp(4))
             layoutParams = lp()
+            // Lingkaran naik 2 dp dari tepi baris pertama, jadi tidak boleh dipotong
+            clipChildren = false
+            clipToPadding = false
             addView(
                 FrameLayout(this@AdbSideloadActivity).apply {
                     background = adbGlassCircle()
@@ -299,14 +303,15 @@ class AdbSideloadActivity : FlasherBase() {
                     )
                 },
                 LinearLayout.LayoutParams(dp(20), dp(20)).apply {
-                    topMargin = -dp(1)
+                    // Lingkaran naik 2 dp, sejajar dengan baris pertama tulisan 10 sp
+                    topMargin = -dp(2)
                     marginEnd = dp(8)
                 }
             )
             addView(
-                textLine("", 12f, medium = true, color = AdbColor.TEXT).apply {
+                textLine("", 10f, medium = true, color = AdbColor.TEXT).apply {
                     text = teks
-                    // Jarak antar baris 18 dp, seperti line-height di mockup
+                    // Jarak antar baris: tinggi huruf 10 sp ditambah 1,6 dp, seperti line-height di mockup
                     setLineSpacing(1.6f * resources.displayMetrics.density, 1f)
                 },
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
