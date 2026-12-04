@@ -599,8 +599,8 @@ class AdbSideloadActivity : FlasherBase() {
     private fun waitTextFor(file: String, label: String): String =
         if (isMindTheGapps(file)) {
             tr(
-                "menunggu $label memproses file... Jika di layar $label muncul \"Install anyway?\", pilih Yes.",
-                "waiting for $label to process the file... If $label shows \"Install anyway?\", choose Yes."
+                "menunggu $label memproses file... Jika di layar $label muncul \"Install anyway?\", No atau Yes, pilih Yes. Jika di layar $label tidak memunculkan \"Install anyway?\", No atau Yes, tapi di layar $label langsung muncul tulisan \"Install completed with status 0\", langsung Reboot system now.",
+                "waiting for $label to process the file... If $label shows \"Install anyway?\", No or Yes, choose Yes. If $label does not show \"Install anyway?\", No or Yes, but $label immediately shows \"Install completed with status 0\", then go straight to Reboot system now."
             )
         } else {
             tr(
@@ -613,13 +613,13 @@ class AdbSideloadActivity : FlasherBase() {
     private fun finishTextFor(file: String, label: String): String =
         if (isMindTheGapps(file)) {
             tr(
-                "MindTheGapps sudah terkirim. Pastikan di layar $label ada tulisan \"Install completed with status 0\", lalu pilih Reboot system now.",
-                "MindTheGapps has been sent. Make sure the $label screen shows \"Install completed with status 0\", then choose Reboot system now."
+                "MindTheGapps sudah terkirim. Pastikan di layar $label ada tulisan \"Install completed with status 0\", lalu ikuti langkah di $label di atas.",
+                "MindTheGapps has been sent. Make sure the $label screen shows \"Install completed with status 0\", then follow the steps on $label above."
             )
         } else {
             tr(
-                "Zip sudah terkirim. Pastikan di layar $label ada tulisan \"Install completed with status 0\", lalu ikuti petunjuk di kartu di atas.",
-                "Zip has been sent. Make sure the $label screen shows \"Install completed with status 0\", then follow the steps on the card above."
+                "Zip sudah terkirim. Pastikan di layar $label ada tulisan \"Install completed with status 0\", lalu ikuti langkah di $label di atas.",
+                "Zip has been sent. Make sure the $label screen shows \"Install completed with status 0\", then follow the steps on $label above."
             )
         }
 
