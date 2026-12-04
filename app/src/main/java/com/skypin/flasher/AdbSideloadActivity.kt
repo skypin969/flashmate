@@ -25,12 +25,12 @@ import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.ForegroundColorSpan
 import android.text.style.MetricAffectingSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -64,13 +64,11 @@ class AdbSideloadActivity : FlasherBase() {
     private lateinit var pickNameLine: TextView
     private lateinit var pickStateLine: TextView
     private lateinit var sendFrame: FrameLayout
-    private lateinit var statusCard: LinearLayout
-    private lateinit var statusNote: TextView
-    private lateinit var fileLabel: TextView
-    private lateinit var fileCard: LinearLayout
-    private lateinit var fileNameLine: TextView
-    private lateinit var fileStateLine: TextView
-    private lateinit var pickBottom: Button
+    private lateinit var doneFrame: FrameLayout
+    private lateinit var doneFileLine: TextView
+    private lateinit var doneBoxTitle: TextView
+    private lateinit var doneSteps: LinearLayout
+    private lateinit var pickBottom: FrameLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,9 +91,11 @@ class AdbSideloadActivity : FlasherBase() {
         onBack()
     }
 
-    /** Susunan layar: tombol Kembali, judul, kartu langkah, kartu pilih file, tombol JALANKAN, lalu log. */
+    /**
+     * Susunan layar: tombol Kembali dan judul. Sebelum kirim: kartu langkah, kartu pilih file, tombol JALANKAN.
+     * Sesudah kirim: kartu Zip Terkirim dan tombol PILIH ZIP BERIKUTNYA. Di bawah semuanya ada kotak log.
+     */
     private fun buildUi() {
-        val p = pal()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(8))
@@ -207,47 +207,76 @@ class AdbSideloadActivity : FlasherBase() {
         }
         content.addView(sendFrame)
 
-        // Status, tampil sesudah kirim
-        statusCard = neonCard()
-        val statusTop = LinearLayout(this).apply {
+        // Sesudah kirim: kartu Zip Terkirim sesuai mockup yang disetujui, dengan kotak langkah di dalamnya
+        val doneCard = adbCard().apply { setPadding(dp(18), dp(18), dp(18), dp(20)) }
+        val doneHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            addView(adbGlowDot(), LinearLayout.LayoutParams(dp(30), dp(28)).apply { marginStart = -dp(10) })
+            addView(textLine(tr("Zip Terkirim", "Zip Sent"), 20f, medium = true, color = AdbColor.ORANGE))
         }
-        statusTop.addView(textLine(tr("zip terkirim", "zip sent"), 15f, medium = true).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        statusTop.addView(textLine(tr("Selesai", "Done"), 11f, medium = true, color = p.okText).apply {
-            setPadding(dp(8), dp(2), dp(8), dp(2))
-            background = rounded(p.ok, 999, null)
-        })
-        statusCard.addView(statusTop)
-        statusCard.addView(
-            View(this).apply {
-                background = neonButtonBackground(this@AdbSideloadActivity, 999)
-            },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply {
+        doneCard.addView(doneHead, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28)))
+        doneCard.addView(warmLine(atas = 10))
+        val doneFileRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, dp(12))
+            addView(textLine(tr("File", "File"), 14f, color = AdbColor.SEC).apply { typeface = Fonts.medium })
+            doneFileLine = textLine("", 12f, color = AdbColor.TEXT, mono = true).apply {
+                gravity = Gravity.END
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_END
+            }
+            addView(doneFileLine, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(14)
+            })
+        }
+        doneCard.addView(doneFileRow, lp())
+        doneCard.addView(warmLine())
+        val doneStatusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(12), 0, dp(12))
+            addView(textLine(tr("Status", "Status"), 14f, color = AdbColor.SEC).apply { typeface = Fonts.medium })
+            addView(
+                textLine(tr("Selesai", "Done"), 15f, color = AdbColor.PEACH).apply {
+                    typeface = Fonts.bold
+                    gravity = Gravity.END
+                    textAlignment = View.TEXT_ALIGNMENT_VIEW_END
+                },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(14) }
+            )
+        }
+        doneCard.addView(doneStatusRow, lp())
+        doneCard.addView(warmLine())
+        // Kotak langkah: judul "Langkah di : perangkat", lalu baris sesuai jenis zip (diisi di renderDone)
+        val doneBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = adbStepBox()
+            setPadding(dp(17), dp(15), dp(17), dp(15))
+        }
+        doneBoxTitle = textLine("", 14f, medium = true, color = AdbColor.TEXT)
+        doneBox.addView(doneBoxTitle, lp())
+        doneSteps = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        doneBox.addView(doneSteps, lp())
+        doneCard.addView(
+            doneBox,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(12)
-                bottomMargin = dp(12)
             }
         )
-        statusNote = textLine("", 13f, color = p.sec)
-        statusCard.addView(statusNote)
-        content.addView(statusCard)
+        doneFrame = adbFrame(doneCard, 24).apply { layoutParams = lp(top = 12) }
+        content.addView(doneFrame)
 
-        // Sesudah kirim: label, keterangan file, dan tombol pilih zip berikutnya (tampilan lama, belum ada mockup)
-        fileLabel = caption(tr("File zip", "Zip file"))
-        content.addView(fileLabel)
-        // Jarak 10 dp dari label supaya tidak menempel
-        fileCard = box()
-        fileCard.layoutParams = lp(top = 10)
-        fileNameLine = textLine("", 14f, medium = true)
-        fileStateLine = textLine("", 12f, color = p.muted).apply { setPadding(0, dp(4), 0, 0) }
-        fileCard.addView(fileNameLine)
-        fileCard.addView(fileStateLine)
-        content.addView(fileCard)
-
-        // Pilih zip berikutnya, sesudah kirim
-        pickBottom = neonOutlineBtn(tr("PILIH ZIP BERIKUTNYA", "PICK NEXT ZIP")) { pickZip() }
+        // Pilih zip berikutnya, sesudah kirim: tombol oranye seperti JALANKAN, dengan jarak 14 dp dari kartu
+        pickBottom = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+            addView(
+                adbOrangeCta(tr("PILIH ZIP BERIKUTNYA", "PICK NEXT ZIP")) { pickZip() },
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(52))
+            )
+        }
         content.addView(pickBottom)
 
         // Halaman: isi di atas bisa digulir, lalu kotak log dengan tinggi tetap seperti FLASH FILE IMG
@@ -387,23 +416,19 @@ class AdbSideloadActivity : FlasherBase() {
 
     /** Menampilkan bagian sebelum kirim atau sesudah kirim, sesuai keadaan [sent]. */
     private fun applyState() {
-        val p = pal()
         val done = sent
         renderGuide()
         guideFrame.visibility = if (done) View.GONE else View.VISIBLE
         pickFrame.visibility = if (done) View.GONE else View.VISIBLE
         sendFrame.visibility = if (done) View.GONE else View.VISIBLE
-        statusCard.visibility = if (done) View.VISIBLE else View.GONE
-        fileLabel.visibility = if (done) View.VISIBLE else View.GONE
-        fileCard.visibility = if (done) View.VISIBLE else View.GONE
+        doneFrame.visibility = if (done) View.VISIBLE else View.GONE
         pickBottom.visibility = if (done) View.VISIBLE else View.GONE
         val name = if (zipUri == null) tr("Belum ada file dipilih", "No file picked yet") else zipName
         val state = if (done) tr("terkirim", "sent") else tr("Belum dikirim", "not sent yet")
-        fileNameLine.text = name
+        doneFileLine.text = name
         pickNameLine.text = name
-        fileStateLine.text = state
         pickStateLine.text = state
-        fileStateLine.setTextColor(if (done) p.accent else p.muted)
+        renderDone()
     }
 
     private fun setSent(done: Boolean) {
@@ -434,6 +459,7 @@ class AdbSideloadActivity : FlasherBase() {
         guideTitle.text = tr("Langkah di ", "steps on ") + deviceLabel()
         // Langkah MindTheGapps memakai codename, jadi ikut diperbarui setiap nama perangkat berubah
         renderGuide()
+        renderDone()
     }
 
     private fun pickZip() {
@@ -514,33 +540,51 @@ class AdbSideloadActivity : FlasherBase() {
             } finally {
                 clearStatus()
             }
-            val note = noteFor(name, deviceLabel())
-            runOnUiThread {
-                statusNote.text = note
-                setSent(true)
-            }
+            runOnUiThread { setSent(true) }
         }
     }
 
     /**
-     * Teks kartu status sesudah zip terkirim, sesuai cara flashing masing-masing ROM.
-     * Jenisnya dilihat dari nama file zip: mindthegapps, gapps (GApps bawaan), atau lainnya (GApps terpisah).
+     * Baris langkah di kotak Zip Terkirim, sesuai jenis zip (lihat mockup yang disetujui).
+     * MindTheGapps: satu baris. GApps bawaan di dalam ROM: pilih No saat ditanya. Zip ROM lainnya: tiga baris,
+     * dan baris terakhir menyorot PILIH ZIP BERIKUTNYA.
      */
-    private fun noteFor(file: String, label: String): String {
+    private fun doneRowsFor(file: String): List<CharSequence> {
         val f = file.lowercase(Locale.ROOT)
         return when {
-            isMindTheGapps(file) -> tr(
-                "Pilih Reboot system now.",
-                "Choose Reboot system now."
+            isMindTheGapps(file) -> listOf(doneLine("", "Reboot system now"))
+            f.contains("gapps") -> listOf(
+                doneLine(tr("Jika ditanya install paket tambahan :", "If asked to install additional packages :"), tr("pilih No", "choose No")),
+                doneLine(tr("Lalu :", "Then :"), tr("reboot system now", "reboot system now"))
             )
-            f.contains("gapps") -> tr(
-                "Jika ditanya install paket tambahan, pilih No.\nLalu pilih Reboot system now.",
-                "If asked to install additional packages, choose No.\nThen choose Reboot system now."
+            else -> listOf(
+                doneLine(tr("Tanpa MindTheGApps :", "Without MindTheGApps :"), tr("reboot system now", "reboot system now")),
+                doneLine(tr("Pasang MindTheGApps :", "Install MindTheGApps :"), tr("Advanced → Reboot to recovery", "Advanced → Reboot to recovery")),
+                doneLine(tr("Di sini :", "Here :"), tr("PILIH ZIP BERIKUTNYA", "PICK NEXT ZIP"), sorot = true)
             )
-            else -> tr(
-                "Tanpa MindTheGapps, pilih: Reboot system now.\nJika ingin pasang MindTheGapps: pilih Advanced → Reboot to recovery. Di $label pilih Apply update → Apply from ADB, lalu di sini pilih PILIH ZIP BERIKUTNYA dan MindTheGapps.",
-                "Without MindTheGapps, choose: Reboot system now.\nTo install MindTheGapps: choose Advanced → Reboot to recovery. On $label choose Apply update → Apply from ADB, then here pick NEXT ZIP and MindTheGapps."
-            )
+        }
+    }
+
+    /**
+     * Satu baris langkah: [label] lalu [isi], seperti dua potongan di mockup. Spasi diganti spasi tak putus,
+     * jadi label dan isi tidak terpotong di tengah dan baris hanya pindah di antara keduanya.
+     * Jika [sorot] true, isi diberi warna peach dengan ketebalan yang sama.
+     */
+    private fun doneLine(label: String, isi: String, sorot: Boolean = false): CharSequence {
+        val awal = if (label.isEmpty()) "" else label.replace(' ', '\u00A0') + " "
+        val teks = awal + isi.replace(' ', '\u00A0')
+        return SpannableStringBuilder(teks).apply {
+            if (sorot) setSpan(ForegroundColorSpan(AdbColor.PEACH), awal.length, teks.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    /** Mengisi kotak langkah di kartu Zip Terkirim: judul dengan nama perangkat, lalu tiap baris dipisah garis tipis. */
+    private fun renderDone() {
+        doneBoxTitle.text = tr("Langkah di : ", "Steps on: ") + deviceLabel()
+        doneSteps.removeAllViews()
+        doneRowsFor(zipName).forEach { teks ->
+            doneSteps.addView(warmLine(atas = 10, bawah = 10))
+            doneSteps.addView(textLine("", 14f, medium = true, color = AdbColor.TEXT).apply { text = teks }, lp())
         }
     }
 
@@ -666,6 +710,35 @@ class AdbSideloadActivity : FlasherBase() {
         GradientDrawable.Orientation.LEFT_RIGHT,
         intArrayOf(AdbColor.ORANGE, AdbColor.PEACH)
     ).apply { shape = GradientDrawable.OVAL }
+
+    /** Titik oranye dengan cahaya tipis di sekelilingnya, seperti titik judul kartu di mockup. */
+    private fun adbGlowDot(): FrameLayout = FrameLayout(this).apply {
+        background = GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            colors = intArrayOf(AdbColor.GLOW_DOT, AdbColor.GLOW_DOT and 0x00FFFFFF)
+            gradientRadius = dp(14).toFloat()
+        }
+        addView(
+            View(this@AdbSideloadActivity).apply { background = adbOrangeDot() },
+            FrameLayout.LayoutParams(dp(10), dp(10), Gravity.CENTER)
+        )
+    }
+
+    /** Kotak langkah di kartu Zip Terkirim: isi gelap, garis pinggir hangat 1 dp, sudut 24 dp. */
+    private fun adbStepBox(): GradientDrawable = GradientDrawable().apply {
+        setColor(AdbColor.STEP_FILL)
+        cornerRadius = dp(24).toFloat()
+        setStroke(dp(1), AdbColor.STEP_BORDER)
+    }
+
+    /** Garis tipis hangat, seperti garis pemisah di mockup: 1 dp dengan jarak atas dan bawah. */
+    private fun warmLine(atas: Int = 0, bawah: Int = 0): View = View(this).apply {
+        setBackgroundColor(AdbColor.WARM_LINE)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+            topMargin = dp(atas)
+            bottomMargin = dp(bawah)
+        }
+    }
 
     /** Kotak oranye solid untuk ikon di dalam baris pilih file. */
     private fun adbOrangeTile(radiusDp: Int): GradientDrawable =
@@ -883,6 +956,10 @@ private object AdbColor {
     val RING_BORDER: Int = Color.parseColor("#8CFFCDA0")
     val BACK_BORDER: Int = Color.parseColor("#4DFFCDA0")
     val CIRCLE_BORDER: Int = Color.parseColor("#CCFFCDA0")
+    val GLOW_DOT: Int = Color.parseColor("#CCFF6900")
+    val WARM_LINE: Int = Color.parseColor("#24FFCDA0")
+    val STEP_FILL: Int = Color.parseColor("#252930")
+    val STEP_BORDER: Int = Color.parseColor("#33FFCDA0")
 }
 
 /**
