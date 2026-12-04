@@ -721,7 +721,7 @@ class MainActivity : FlasherBase() {
             tr("Flash file img untuk semua tipe", "enter the partition name, pick a .img file")
         ) { openScreen(FlashImgActivity::class.java) })
         menuGroup.addView(homeRow(
-            R.drawable.ic_home_chip, "FLASH FASTBOOT ROM",
+            R.drawable.ic_home_robot, "FLASH FASTBOOT ROM",
             tr("Flash rom fastboot all rom", "pick a folder, then run it")
         ) { openScreen(FlashRomActivity::class.java) })
         // ADB sideload: tidak perlu CEK FASTBOOT, layar itu memeriksa perangkat ADB sendiri
