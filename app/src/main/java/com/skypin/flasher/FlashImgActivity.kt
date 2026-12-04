@@ -841,9 +841,9 @@ class FlashImgActivity : FlasherBase() {
             romNoteLine(
                 tr(
                     "Dan jika ingin flash ke slot A atau B, bisa Anda ketik setelah nama partisi, seperti boot_a atau boot_b. " +
-                        "Jika tanpa akhiran _a atau _b, maka file di-flash ke slot aktif.",
+                        "Jika tanpa akhiran _a atau _b, maka file di-flash ke slot aktif untuk partisi yang punya slot.",
                     "To flash to slot A or B, type it after the partition name, such as boot_a or boot_b. " +
-                        "If the name has no _a or _b ending, the file is flashed to the active slot."
+                        "If the name has no _a or _b ending, the file is flashed to the active slot for partitions that have slots."
                 )
             ),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
