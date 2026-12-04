@@ -1,5 +1,6 @@
 package com.skypin.flasher
 
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -16,6 +17,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -26,11 +28,14 @@ import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.MetricAffectingSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.Window
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -107,23 +112,219 @@ class FlashImgActivity : FlasherBase() {
             alert(tr("Ukuran file tidak terbaca. Pilih ulang file .img.", "File size could not be read. Choose the .img file again."))
             return
         }
-        // Tujuan di teks konfirmasi mengikuti nama yang diketik
-        val where = when {
-            base.endsWith("_a") -> tr("partisi $base (slot a, sesuai yang diketik)", "partition $base (slot a, as typed)")
-            base.endsWith("_b") -> tr("partisi $base (slot b, sesuai yang diketik)", "partition $base (slot b, as typed)")
-            else -> tr("partisi $base (slot aktif, jika partisi ini punya slot)",
-                "partition $base (active slot, if this partition has slots)")
-        }
-        confirm(
-            tr(
-                "Flash $imgName ke $where di ${t.product} (${t.serial})?\n\n" +
-                    "Aplikasi tidak bisa memastikan file ini cocok dengan perangkat. Itu tanggung jawab Anda.",
-                "Flash $imgName to $where on ${t.product} (${t.serial})?\n\n" +
-                    "The app cannot confirm this file matches the device. That is your responsibility."
-            )
-        ) {
+        showFlashConfirm(imgName, base, t.product) {
             runTask(tr("Flash img", "Flash img")) { flashToPartition(uri, base, t) }
         }
+    }
+
+    /**
+     * Popup konfirmasi sebelum flash, sesuai mockup yang sudah disetujui. YA menutup popup lalu menjalankan [onYes].
+     * BATAL, sentuh di luar popup, atau tombol Kembali hanya menutup popup.
+     */
+    private fun showFlashConfirm(imgName: String, base: String, product: String, onYes: () -> Unit) {
+        val dialog = Dialog(this)
+        // Lebar 342 dp seperti mockup, tetapi tetap muat di layar yang lebih sempit
+        val width = minOf(dp(342), resources.displayMetrics.widthPixels - dp(48))
+
+        // Judul: nama file, nama partisi, dan codename hp memakai huruf mono oranye muda
+        val headline = TextView(this).apply {
+            text = SpannableStringBuilder().apply {
+                append("Flash ")
+                append(monoSpan(imgName, 15))
+                append(tr(" ke partisi ", " to partition "))
+                append(monoSpan(base, 15))
+                append(tr(" di hp ", " on device "))
+                append(monoSpan(product, 15))
+                append("?")
+            }
+            setTextColor(ImgColor.TEXT)
+            textSize = 17f
+            typeface = Fonts.semibold
+            setLineSpacing(dp(3).toFloat(), 1f)
+        }
+
+        // Baris slot: contoh nama partisi slot ditulis dengan huruf mono oranye muda
+        val slotLine = TextView(this).apply {
+            text = SpannableStringBuilder().apply {
+                append(tr(
+                    "Kalau partisi ini punya slot A dan B, file hanya ditulis ke slot yang sedang dipakai hp (contoh: ",
+                    "If this partition has slots A and B, the file is written only to the slot the phone is using (example: "
+                ))
+                append(monoSpan("boot_a", 12))
+                append(tr(
+                    " kalau slot A yang dipakai). Kalau tidak punya slot, file ditulis langsung ke partisi ini.",
+                    " if slot A is in use). If it has no slots, the file is written directly to this partition."
+                ))
+            }
+            setTextColor(ImgColor.SEC)
+            textSize = 13f
+            typeface = Fonts.medium
+            setLineSpacing(dp(1).toFloat(), 1f)
+        }
+
+        // Kotak peringatan: latar oranye tipis, ikon info, dan isi peringatan
+        val warnText = TextView(this).apply {
+            text = tr(
+                "Isi partisi tujuan akan diganti dengan file ini. Aplikasi tidak memeriksa apakah file ini cocok untuk hp ini, " +
+                    "jadi pastikan filenya benar sebelum lanjut. Kalau file salah, hp bisa gagal menyala, dan aplikasi tidak bisa mengembalikannya.",
+                "The target partition will be replaced with this file. The app does not check whether this file matches this phone, " +
+                    "so make sure the file is correct before continuing. If the file is wrong, the phone may fail to boot, and the app cannot restore it."
+            )
+            setTextColor(ImgColor.SEC)
+            textSize = 13f
+            typeface = Fonts.medium
+            setLineSpacing(dp(1).toFloat(), 1f)
+        }
+        val warnBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.argb(26, 255, 105, 0))
+                setStroke(dp(1), Color.argb(82, 255, 179, 107))
+            }
+            addView(
+                PathIcon(this@FlashImgActivity, ImgColor.PEACH, 2.2f) { infoIconPath(it) },
+                LinearLayout.LayoutParams(dp(16), dp(16)).apply {
+                    topMargin = dp(2)
+                    marginEnd = dp(10)
+                }
+            )
+            addView(warnText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+
+        // Tombol: BATAL 1 bagian dan YA 1,25 bagian, dengan jarak 10 dp, sama seperti mockup
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(
+                popupCancelButton(tr("BATAL", "CANCEL")) { dialog.dismiss() },
+                LinearLayout.LayoutParams(0, dp(52), 1f)
+            )
+            addView(
+                popupYesButton(tr("YA", "YES")) {
+                    dialog.dismiss()
+                    onYes()
+                },
+                LinearLayout.LayoutParams(0, dp(52), 1.25f).apply { marginStart = dp(10) }
+            )
+        }
+
+        // Ikon segitiga peringatan di kotak oranye 40 dp
+        val iconTile = FrameLayout(this).apply {
+            background = romOrangeTile(14)
+            addView(
+                PathIcon(this@FlashImgActivity, ImgColor.INK, 2.2f) { warnIconPath(it) },
+                FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+            )
+        }
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            // 2 dp garis tepi ditambah 22 dp ruang isi, sama seperti mockup
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            addView(iconTile, LinearLayout.LayoutParams(dp(40), dp(40)))
+            addView(
+                headline,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = dp(14) }
+            )
+            addView(
+                slotLine,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = dp(10) }
+            )
+            addView(
+                warnBox,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = dp(16) }
+            )
+            addView(
+                buttons,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(20) }
+            )
+        }
+
+        // Kartu dengan garis pinggir gradasi, dan garis berjalan di tepinya seperti kartu form
+        val card = FrameLayout(this).apply {
+            background = romCard(24, ring = true)
+            addView(
+                content,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+            )
+        }
+        val frame = FrameLayout(this).apply {
+            clipChildren = false
+            addView(
+                card,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+            )
+            addView(romBeam(24))
+        }
+
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(frame)
+        dialog.window?.apply {
+            // Latar jendela dibuat transparan supaya hanya kartu yang terlihat. Layar di belakang digelapkan 72%.
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.72f)
+            setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
+        }
+        dialog.show()
+    }
+
+    /** Teks JetBrains Mono oranye muda dengan ukuran [sizeSp], untuk nama file, partisi, dan codename di popup. */
+    private fun monoSpan(s: String, sizeSp: Int): CharSequence = SpannableStringBuilder(s).apply {
+        setSpan(ForegroundColorSpan(ImgColor.PEACH), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(FontSpan(Fonts.mono), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(AbsoluteSizeSpan(sizeSp, true), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    /** Tombol BATAL di popup: gelap dengan garis pinggir peach, sama seperti mockup. */
+    private fun popupCancelButton(label: String, onClick: () -> Unit): TextView =
+        textLine(label, 15f, color = ImgColor.TEXT).apply {
+            typeface = Fonts.bold
+            letterSpacing = 0.107f
+            gravity = Gravity.CENTER
+            background = RippleDrawable(
+                ColorStateList.valueOf(Color.argb(60, 255, 255, 255)),
+                romRowBg(26, ImgColor.RING_BORDER),
+                null
+            )
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+
+    /** Tombol YA di popup: gradasi oranye dengan kilau putih di atas, tanpa animasi, sama seperti mockup. */
+    private fun popupYesButton(label: String, onClick: () -> Unit): FrameLayout {
+        val face = FrameLayout(this).apply {
+            background = LayerDrawable(arrayOf<Drawable>(
+                GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(ImgColor.ORANGE, ImgColor.PEACH)
+                ).apply { cornerRadius = dp(26).toFloat() },
+                GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(Color.parseColor("#47FFFFFF"), Color.parseColor("#00FFFFFF"))
+                ).apply { cornerRadius = dp(26).toFloat() }
+            ))
+            clipToOutline = true
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+        }
+        face.addView(
+            textLine(label, 15f, color = ImgColor.INK).apply {
+                typeface = Fonts.bold
+                letterSpacing = 0.107f
+                gravity = Gravity.CENTER
+                background = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, null)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+            },
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        return face
     }
 
     /** Partisi dianggap ada jika perangkat bisa menyebutkan ukurannya. */
@@ -1081,6 +1282,22 @@ private fun infoIconPath(s: Float): Path = Path().apply {
     lineTo(12f * s, 16.5f * s)
     moveTo(12f * s, 7.6f * s)
     lineTo(12f * s, 7.61f * s)
+}
+
+/** Segitiga peringatan dengan sudut membulat, garis tanda seru, dan titik. Digambar dalam kotak 24 satuan, sama seperti mockup. */
+private fun warnIconPath(s: Float): Path = Path().apply {
+    moveTo(10.3f * s, 4.2f * s)
+    lineTo(2.6f * s, 17.5f * s)
+    quadTo(0.86f * s, 20.5f * s, 4.3f * s, 20.5f * s)
+    lineTo(19.7f * s, 20.5f * s)
+    quadTo(23.14f * s, 20.5f * s, 21.4f * s, 17.5f * s)
+    lineTo(13.7f * s, 4.2f * s)
+    quadTo(12f * s, 1.26f * s, 10.3f * s, 4.2f * s)
+    close()
+    moveTo(12f * s, 9.5f * s)
+    lineTo(12f * s, 13.7f * s)
+    moveTo(12f * s, 17.2f * s)
+    lineTo(12.01f * s, 17.2f * s)
 }
 
 /** Mengganti font satu bagian teks. Ukuran dan warnanya tetap. */
