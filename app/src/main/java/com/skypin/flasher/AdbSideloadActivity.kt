@@ -356,13 +356,13 @@ class AdbSideloadActivity : FlasherBase() {
 
     /**
      * Langkah sebelum kirim. Zip ROM pertama: factory reset di recovery, pasang kabel dengan pengisian daya terbalik, lalu Apply from ADB.
-     * Zip MindTheGapps (putaran kedua): Apply from ADB lagi di HP target, lalu pilih Yes saat diminta.
+     * Zip MindTheGApps (putaran kedua): Apply from ADB lagi di HP target, lalu pilih Yes saat diminta.
      * Nomor langkah tidak ditulis di teks (nomornya ada di lingkaran). Nama tombol ditebalkan.
      */
     private fun guideLines(): List<CharSequence> {
         val cek = tr("CEK ADB SIDELOAD", "CHECK ADB SIDELOAD")
         val jalankan = tr("JALANKAN", "RUN")
-        return if (isMindTheGapps(zipName)) {
+        return if (isMindTheGApps(zipName)) {
             listOf(
                 stepText(tr("Di ${deviceLabel()} (recovery), pilih Apply update → Apply from ADB",
                     "On ${deviceLabel()} (recovery), choose Apply update → Apply from ADB")),
@@ -457,7 +457,7 @@ class AdbSideloadActivity : FlasherBase() {
         if (!deviceFound) peerCodename = ""
         deviceLine.text = if (deviceFound) deviceLabel() else tr("Belum ada perangkat ADB", "No ADB device yet")
         guideTitle.text = tr("Langkah di ", "Steps on ") + deviceLabel()
-        // Langkah MindTheGapps memakai codename, jadi ikut diperbarui setiap nama perangkat berubah
+        // Langkah MindTheGApps memakai codename, jadi ikut diperbarui setiap nama perangkat berubah
         renderGuide()
         renderDone()
     }
@@ -546,13 +546,13 @@ class AdbSideloadActivity : FlasherBase() {
 
     /**
      * Baris langkah di kotak Zip Terkirim, sesuai jenis zip (lihat mockup yang disetujui).
-     * MindTheGapps: satu baris. GApps bawaan di dalam ROM: pilih No saat ditanya. Zip ROM lainnya: tiga baris,
+     * MindTheGApps: satu baris. GApps bawaan di dalam ROM: pilih No saat ditanya. Zip ROM lainnya: tiga baris,
      * dan baris terakhir menyorot PILIH ZIP BERIKUTNYA.
      */
     private fun doneRowsFor(file: String): List<CharSequence> {
         val f = file.lowercase(Locale.ROOT)
         return when {
-            isMindTheGapps(file) -> listOf(doneLine("", "Reboot system now"))
+            isMindTheGApps(file) -> listOf(doneLine("", "Reboot system now"))
             f.contains("gapps") -> listOf(
                 doneLine(tr("Jika ditanya install paket tambahan :", "If asked to install additional packages :"), tr("pilih No", "choose No")),
                 doneLine(tr("Lalu :", "Then :"), tr("reboot system now", "reboot system now"))
@@ -588,8 +588,8 @@ class AdbSideloadActivity : FlasherBase() {
         }
     }
 
-    /** MindTheGapps: GApps terpisah. Di layar perangkat muncul "Install anyway?" dan pilihannya harus Yes. */
-    private fun isMindTheGapps(file: String): Boolean =
+    /** MindTheGApps: GApps terpisah. Di layar perangkat muncul "Install anyway?" dan pilihannya harus Yes. */
+    private fun isMindTheGApps(file: String): Boolean =
         file.lowercase(Locale.ROOT).contains("mindthegapps")
 
     /**
@@ -597,7 +597,7 @@ class AdbSideloadActivity : FlasherBase() {
      * Log menjelaskan pilihan di layar perangkat, sesuai jenis zip.
      */
     private fun waitTextFor(file: String, label: String): String =
-        if (isMindTheGapps(file)) {
+        if (isMindTheGApps(file)) {
             tr(
                 "menunggu $label memproses file... Jika di layar $label muncul \"Install anyway?\", No atau Yes, pilih Yes. Jika di layar $label tidak memunculkan \"Install anyway?\", No atau Yes, tapi di layar $label langsung muncul tulisan \"Install completed with status 0\", langsung Reboot system now.",
                 "waiting for $label to process the file... If $label shows \"Install anyway?\", No or Yes, choose Yes. If $label does not show \"Install anyway?\", No or Yes, but $label immediately shows \"Install completed with status 0\", then go straight to Reboot system now."
@@ -611,10 +611,10 @@ class AdbSideloadActivity : FlasherBase() {
 
     /** Teks log setelah zip selesai dikirim. Hanya menyebut langkah berikutnya, tidak menunggu tulisan di layar. */
     private fun finishTextFor(file: String, label: String): String =
-        if (isMindTheGapps(file)) {
+        if (isMindTheGApps(file)) {
             tr(
-                "MindTheGapps sudah terkirim. Pastikan di layar $label ada tulisan \"Install completed with status 0\", lalu ikuti langkah di $label di atas.",
-                "MindTheGapps has been sent. Make sure the $label screen shows \"Install completed with status 0\", then follow the steps on $label above."
+                "MindTheGApps sudah terkirim. Pastikan di layar $label ada tulisan \"Install completed with status 0\", lalu ikuti langkah di $label di atas.",
+                "MindTheGApps has been sent. Make sure the $label screen shows \"Install completed with status 0\", then follow the steps on $label above."
             )
         } else {
             tr(

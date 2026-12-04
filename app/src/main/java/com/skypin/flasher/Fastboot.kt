@@ -67,10 +67,10 @@ class Fastboot(private val conn: UsbDeviceConnection, private val iface: UsbInte
                 s.startsWith("FAIL") -> throw FastbootRejected(s.substring(4).ifBlank { "FAIL" })
                 s.startsWith("DATA") -> {
                     val sz = s.substring(4, minOf(12, s.length)).toLongOrNull(16)
-                        ?: throw FastbootException(tr("Respon DATA tidak valid", "Invalid DATA response"))
+                        ?: throw FastbootException(tr("Respon DATA tidak valid", "The invalid DATA response"))
                     return FbResp("DATA", "", sz)
                 }
-                else -> throw FastbootException(tr("Respon tidak dikenal: $s", "Unknown response: $s"))
+                else -> throw FastbootException(tr("Respon tidak dikenal: $s", "The unknown response: $s"))
             }
         }
     }
@@ -130,7 +130,7 @@ class Fastboot(private val conn: UsbDeviceConnection, private val iface: UsbInte
         val r = cmd("download:%08x".format(size), DATA_TIMEOUT)
         if (r.code != "DATA") throw FastbootException(tr("Bootloader tidak siap menerima data", "Bootloader is not ready to receive data"))
         if (r.dataSize != size) {
-            throw FastbootException(tr("Ukuran data tidak cocok (bootloader ${r.dataSize}, kirim $size)", "Data size does not match (bootloader ${r.dataSize}, sending $size)"))
+            throw FastbootException(tr("Ukuran data tidak cocok (bootloader ${r.dataSize}, kirim $size)", "The data size does not match (bootloader ${r.dataSize}, sending $size)"))
         }
         val buf = ByteArray(CHUNK)
         var sent = 0L
@@ -149,7 +149,7 @@ class Fastboot(private val conn: UsbDeviceConnection, private val iface: UsbInte
         var got = 0
         while (got < len) {
             val n = src.read(buf, got, len - got)
-            if (n < 0) throw FastbootException(tr("Data sumber habis lebih cepat dari ukurannya", "Source data ran out before reaching its size"))
+            if (n < 0) throw FastbootException(tr("Data sumber habis lebih cepat dari ukurannya", "The source data ran out before reaching its size"))
             got += n
         }
     }

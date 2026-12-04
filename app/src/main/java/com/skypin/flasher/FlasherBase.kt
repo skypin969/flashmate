@@ -372,7 +372,7 @@ abstract class FlasherBase : Activity() {
 
     protected fun runTask(name: String, task: () -> Unit) {
         if (busy) {
-            log(tr("Masih ada proses berjalan, tunggu sampai selesai.", "Another task is still running. Please wait."))
+            log(tr("Masih ada proses berjalan, tunggu sampai selesai.", "Another task is still running; please wait."))
             return
         }
         busy = true
@@ -451,7 +451,7 @@ abstract class FlasherBase : Activity() {
             ?: throw FastbootException(
                 tr(
                     "Perangkat fastboot tidak ditemukan. Pastikan HP target masuk mode fastboot dan kabel OTG terpasang.",
-                    "Fastboot device not found. Make sure the target phone is in fastboot mode and the OTG cable is connected."
+                    "The fastboot device not found. Make sure the target phone is in fastboot mode and the OTG cable is connected."
                 )
             )
         if (!usb.hasPermission(dev)) {

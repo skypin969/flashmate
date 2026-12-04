@@ -44,7 +44,7 @@ class SourceReader(private val input: InputStream) {
     fun position(): Long = pos
 
     fun seek(target: Long) {
-        if (target < pos) throw IOException(tr("Pembacaan file mundur (internal)", "File read went backwards (internal)"))
+        if (target < pos) throw IOException(tr("Pembacaan file mundur (internal)", "The file read went backwards (internal)"))
         var rem = target - pos
         while (rem > 0) {
             val s = input.skip(rem)
@@ -99,7 +99,7 @@ object SparseImage {
             val total = le32(head, 16)
             val nChunks = le32(head, 20)
             if (blk <= 0L || chdr < CHUNK_HDR || fileHdr < FILE_HDR) {
-                throw IOException(tr("Header sparse image rusak", "Sparse image header is damaged"))
+                throw IOException(tr("Header sparse image rusak", "The sparse image header is damaged"))
             }
             if (fileHdr > FILE_HDR) r.skipBytes((fileHdr - FILE_HDR).toLong())
 
@@ -127,7 +127,7 @@ object SparseImage {
                         out += chunkSz
                     }
                     CHUNK_CRC32 -> r.skipBytes(dataLen)
-                    else -> throw IOException(tr("Tipe chunk tidak dikenal: $type", "Unknown chunk type: $type"))
+                    else -> throw IOException(tr("Tipe chunk tidak dikenal: $type", "The unknown chunk type: $type"))
                 }
             }
             return SparseMap(blk, max(total, out), chunks, true, img.size)

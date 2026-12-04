@@ -106,12 +106,12 @@ class FlashImgActivity : FlasherBase() {
         if (!Regex("[a-z0-9_]+").matches(base)) {
             alert(
                 tr("Nama partisi tidak valid. Pakai huruf kecil, angka, atau garis bawah, contoh: boot",
-                    "Invalid partition name. Use lowercase letters, numbers, or underscore, example: boot")
+                    "The invalid partition name. Use lowercase letters, numbers, or underscore, example: boot")
             )
             return
         }
         if (imgSize <= 0L) {
-            alert(tr("Ukuran file tidak terbaca. Pilih ulang file .img.", "File size could not be read. Choose the .img file again."))
+            alert(tr("Ukuran file tidak terbaca. Pilih ulang file .img.", "The file size could not be read. Choose the .img file again."))
             return
         }
         showFlashConfirm(imgName, base, t.product) {
@@ -155,7 +155,7 @@ class FlashImgActivity : FlasherBase() {
             text = if (hasSlotSuffix) {
                 tr(
                     "Nama ini sudah menyebut slotnya, jadi file ditulis ke slot yang Anda ketik, bukan ke slot yang sedang dipakai hp.",
-                    "This name already includes the slot, so the file is written to the slot you typed, not to the slot the phone is using."
+                    "The name already includes the slot, so the file is written to the slot you typed, not to the slot the phone is using."
                 )
             } else {
                 // Contoh nama partisi slot ditulis dengan huruf mono oranye muda
@@ -422,7 +422,7 @@ class FlashImgActivity : FlasherBase() {
                 )
             } else {
                 log(tr("Ukuran file ${human(outSize)} muat di partisi $partName (${human(partSize)})",
-                    "File size ${human(outSize)} fits in partition $partName (${human(partSize)})"))
+                    "The file size ${human(outSize)} fits in partition $partName (${human(partSize)})"))
             }
             log(tr("Tujuan: $partName (slot aktif: ${cur.ifEmpty { "tidak ada" }})",
                 "Target: $partName (active slot: ${cur.ifEmpty { "none" }})"))

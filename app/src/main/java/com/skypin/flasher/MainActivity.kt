@@ -101,11 +101,11 @@ class MainActivity : FlasherBase() {
     private fun refresh() {
         val t = Session.target
         val ok = t != null
-        statusBadge.text = if (ok) tr("Selesai", "Done") else tr("Belum Dicek", "Not checked")
+        statusBadge.text = if (ok) tr("Selesai", "Done") else tr("Belum Dicek", "Not Checked")
         statusBadge.setTextColor(if (ok) HOME_PEACH else Color.WHITE)
         statusBadge.background = rounded(if (ok) Color.argb(56, 255, 105, 0) else Color.argb(41, 160, 167, 181), 999, null)
         statusDot.setColor(if (ok) HOME_PEACH else Color.parseColor("#A0A7B5"))
-        infoName.text = if (t != null) marketName(t.product) else tr("Belum Dicek", "Not checked")
+        infoName.text = if (t != null) marketName(t.product) else tr("Belum Dicek", "Not Checked")
         applyOrangeText(infoName)
         // Huruf pertama nama dibuat lurus dengan garis oranye di kirinya.
         infoName.translationX = -inkLeftPx(infoName.paint, infoName.text.toString())
@@ -168,7 +168,7 @@ class MainActivity : FlasherBase() {
     }
 
     private fun unlockText(): String = when {
-        Session.target == null -> tr("Belum Dicek", "Not checked")
+        Session.target == null -> tr("Belum Dicek", "Not Checked")
         Session.unlocked == "yes" -> tr("Terbuka", "Unlocked")
         Session.unlocked == "no" -> tr("Terkunci", "Locked")
         Session.unlocked == "unknown" -> tr("Tidak terbaca", "Not readable")
@@ -722,7 +722,7 @@ class MainActivity : FlasherBase() {
         ) { openScreen(FlashImgActivity::class.java) })
         menuGroup.addView(homeRow(
             R.drawable.ic_home_robot, "FLASH FASTBOOT ROM",
-            tr("Flash rom fastboot all rom", "Flash fastboot ROM for all ROM types")
+            tr("Flash rom fastboot all rom", "Flash fastboot rom for all rom types")
         ) { openScreen(FlashRomActivity::class.java) })
         // ADB sideload: tidak perlu CEK FASTBOOT, layar itu memeriksa perangkat ADB sendiri
         menuGroup.addView(homeRow(

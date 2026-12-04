@@ -109,7 +109,7 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
         if (size <= 0L) {
             throw AdbException(
                 tr("Ukuran zip tidak valid (file kosong).",
-                    "Zip size is not valid (empty file).")
+                    "The zip size is not valid (empty file).")
             )
         }
         if (!connected) connect()
@@ -131,7 +131,7 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
                         throw AdbException(tr("Recovery membatalkan sideload.", "Recovery cancelled the sideload."))
                     }
                     val index = text.toIntOrNull()
-                        ?: throw AdbException(tr("Permintaan blok tidak dikenal: $text", "Unknown block request: $text"))
+                        ?: throw AdbException(tr("Permintaan blok tidak dikenal: $text", "The unknown block request: $text"))
                     val offset = index.toLong() * SIDE_BLOCK
                     if (index < 0 || offset >= size) {
                         throw AdbException(
@@ -232,10 +232,10 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
         val len = bb.getInt(12)
         val magic = bb.getInt(20)
         if (magic != (cmd xor -1)) {
-            throw AdbException(tr("Pesan ADB rusak dari perangkat.", "Corrupt ADB message from the device."))
+            throw AdbException(tr("Pesan ADB rusak dari perangkat.", "The corrupt ADB message from the device."))
         }
         if (len < 0 || len > ADB_MAX_IN) {
-            throw AdbException(tr("Panjang pesan ADB tidak valid.", "Invalid ADB message length."))
+            throw AdbException(tr("Panjang pesan ADB tidak valid.", "The invalid ADB message length."))
         }
         val data = ByteArray(len)
         if (len > 0) readExact(data, len, timeout)

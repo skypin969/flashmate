@@ -346,7 +346,7 @@ class FlashRomActivity : FlasherBase() {
             title = tr("NONAKTIF", "INACTIVE"),
             desc = tr(
                 "Flash sungguhan, semua data akan dikirim ke hp target.",
-                "Real flash. All data will be sent to the target phone."
+                "A real flash, all data will be sent to the target phone."
             )
         )
         rowOn.row.setOnClickListener { pick(true) }
@@ -610,11 +610,11 @@ class FlashRomActivity : FlasherBase() {
         val noteTexts = listOf(
             tr(
                 "Jika catatan menulis daftar crc tidak dikirim, flash tetap jalan dengan batas kiriman hp. Isi file sudah diperiksa sebelum flash, tetapi tidak diperiksa lagi saat dikirim.",
-                "If the notes say the CRC list is not sent, the flash still runs with the phone's send limit. The files were checked before the flash, but not checked again while they are sent."
+                "If the notes say the crc list is not sent, the flash still runs with the phone's send limit. The files were checked before the flash, but not checked again while they are sent."
             ),
             tr(
                 "Flash bisa menghapus data, jadi cadangkan dulu, sebelum melakukan flashing rom. Selama flashing rom berjalan, layar hp yang menjalankan aplikasi ini tidak boleh mati, ditutup, atau menekan tombol saat proses flashing rom.",
-                "Flashing can erase data, so back it up first, before flashing the ROM. While the ROM flash runs, the screen of the phone running this app must not turn off or be closed, and no button may be pressed during the ROM flashing process."
+                "Flashing can erase data, so back it up first, before flashing the rom. While the rom flash runs, the screen of the phone running this app must not turn off or be closed, and no button may be pressed during the rom flashing process."
             )
         )
 
@@ -1031,7 +1031,7 @@ class FlashRomActivity : FlasherBase() {
         }
         if (checkBlocked) {
             alert(tr("Ada file korup atau hilang di paket ini. Ekstrak ulang file .tgz, lalu pilih folder lagi.",
-                "This package has corrupt or missing files. Extract the .tgz again, then choose the folder again."))
+                "The package has corrupt or missing files. Extract the .tgz again, then choose the folder again."))
             return
         }
         if (planBlocked) {
@@ -1271,7 +1271,7 @@ class FlashRomActivity : FlasherBase() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         folderText.addView(textLine(tr("PILIH FOLDER", "CHOOSE FOLDER"), 15f, medium = true, color = RomColor.TEXT))
-        romInfo = textLine(tr("belum ada paket rom dipilih", "no ROM package chosen yet"), 12f, color = RomColor.MUTED, mono = true)
+        romInfo = textLine(tr("belum ada paket rom dipilih", "no rom package chosen yet"), 12f, color = RomColor.MUTED, mono = true)
         romInfo.setPadding(0, dp(2), 0, 0)
         folderText.addView(romInfo)
         folderRow.addView(folderText)

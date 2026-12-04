@@ -108,7 +108,7 @@ sealed class Step {
     }
 
     class Oem(val cmd: String) : Step() {
-        override fun describe(): String = tr("Perintah oem $cmd", "OEM command $cmd")
+        override fun describe(): String = tr("Perintah oem $cmd", "oem command $cmd")
     }
 
     class Reboot(val checked: Boolean) : Step() {
@@ -232,20 +232,20 @@ fun buildPlan(src: RomSource, script: String, dev: DeviceInfo, rom: String): Rom
         ?: return RomPlan(script, rom, emptyList(), listOf(tr("Script $script tidak ditemukan", "Script $script not found")), dev)
     val parsed = parseScript(text)
     val errors = ArrayList<String>()
-    for (line in parsed.errors) errors.add(tr("Baris script tidak dikenali: $line", "Unknown script line: $line"))
+    for (line in parsed.errors) errors.add(tr("Baris script tidak dikenali: $line", "The unknown script line: $line"))
 
     val pattern = parsed.productRegex
     if (pattern == null) {
         errors.add(tr("Script tidak punya pengecekan codename, flash diblokir", "The script has no codename check, so flash is blocked"))
     } else if (dev.product.isBlank()) {
-        errors.add(tr("Codename perangkat tidak terbaca, flash diblokir", "Device codename could not be read, so flash is blocked"))
+        errors.add(tr("Codename perangkat tidak terbaca, flash diblokir", "The device codename could not be read, so flash is blocked"))
     } else if (!Regex(pattern).matches("product: ${dev.product}")) {
         errors.add(tr("Codename tidak cocok: paket untuk '$pattern', perangkat '${dev.product}'", "Codename does not match: package is for '$pattern', device is '${dev.product}'"))
     }
 
     val curAnti = src.readText("images/anti_version.txt")?.trim()?.toLongOrNull() ?: 0L
     if (dev.anti > curAnti) {
-        errors.add(tr("Antirollback perangkat (${dev.anti}) lebih tinggi dari paket ($curAnti), flash diblokir", "Device antirollback (${dev.anti}) is higher than the package ($curAnti), so flash is blocked"))
+        errors.add(tr("Antirollback perangkat (${dev.anti}) lebih tinggi dari paket ($curAnti), flash diblokir", "The device antirollback (${dev.anti}) is higher than the package ($curAnti), so flash is blocked"))
     }
 
     val steps = ArrayList<Step>()
@@ -264,7 +264,7 @@ fun buildPlan(src: RomSource, script: String, dev: DeviceInfo, rom: String): Rom
     if (dev.crc && errors.isEmpty() && steps.any { it is Step.Flash && it.onlyIfCrc }) {
         val bad = crcMismatches(src, steps, dev)
         if (bad.isEmpty()) {
-            notes.add(tr("Pemotongan file cocok dengan daftar pemeriksa CRC paket (batas perangkat ${human(dev.maxDownload)}). Daftar dikirim, bootloader ikut memeriksa.", "File splitting matches the package CRC check list (device limit ${human(dev.maxDownload)}). The list is sent, and the bootloader checks it too."))
+            notes.add(tr("Pemotongan file cocok dengan daftar pemeriksa CRC paket (batas perangkat ${human(dev.maxDownload)}). Daftar dikirim, bootloader ikut memeriksa.", "The file splitting matches the package CRC check list (device limit ${human(dev.maxDownload)}). The list is sent, and the bootloader checks it too."))
         } else {
             finalSteps = steps.filterNot { it is Step.Flash && it.onlyIfCrc }
             notes.add(tr("PERINGATAN: daftar pemeriksa CRC paket TIDAK dikirim ke perangkat, karena pemotongan file dengan batas perangkat ini (${human(dev.maxDownload)}) tidak cocok dengan daftar itu:", "WARNING: the package CRC check list is NOT sent to the device, because file splitting at this device limit (${human(dev.maxDownload)}) does not match that list:"))
@@ -481,7 +481,7 @@ fun flashImage(
     dry: Boolean,
     log: (String) -> Unit
 ) {
-    if (img.size <= 0L) throw FastbootException(tr("Ukuran file untuk $part tidak terbaca", "File size for $part could not be read"))
+    if (img.size <= 0L) throw FastbootException(tr("Ukuran file untuk $part tidak terbaca", "The file size for $part could not be read"))
     val map = SparseImage.scan(img)
 
     if (!map.isSparse && img.size <= maxDl) {

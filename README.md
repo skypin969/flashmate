@@ -47,7 +47,7 @@ Aplikasi Android untuk flash HP Xiaomi lewat kabel OTG. Satu HP dipakai sebagai 
     - Dari ROM custom ke HyperOS 3.0.305.0.WOOMIXM. Hasil OK, HP menyala normal.
     - Dari HyperOS 2.0.208.0.VOOMIXM ke HyperOS 3.0.305.0.WOOMIXM. Hasil OK, HP menyala normal.
     - Dari HyperOS 3.0.305.0.WOOMIXM ke HyperOS 2.0.208.0.VOOMIXM. Hasil OK, HP menyala normal.
-  - ADB SIDELOAD: LineageOS 24.0 terpasang dengan "Install completed with status 0", dan HP menyala normal (12 November 2026). MindTheGapps juga terpasang (11 November) setelah memilih Yes pada "Install anyway?".
+  - ADB SIDELOAD: LineageOS 24.0 terpasang dengan "Install completed with status 0", dan HP menyala normal (12 November 2026). MindTheGApps juga terpasang (11 November) setelah memilih Yes pada "Install anyway?".
 
 ## Batasan
 
@@ -120,7 +120,7 @@ Android app for flashing Xiaomi phones over an OTG cable. One phone runs Flashma
     - From a custom ROM to HyperOS 3.0.305.0.WOOMIXM. Result OK, the phone boots normally.
     - From HyperOS 2.0.208.0.VOOMIXM to HyperOS 3.0.305.0.WOOMIXM. Result OK, the phone boots normally.
     - From HyperOS 3.0.305.0.WOOMIXM to HyperOS 2.0.208.0.VOOMIXM. Result OK, the phone boots normally.
-  - ADB SIDELOAD: LineageOS 24.0 installed with "Install completed with status 0", and the phone boots normally (12 November 2026). MindTheGapps also installed (11 November) after choosing Yes at "Install anyway?".
+  - ADB SIDELOAD: LineageOS 24.0 installed with "Install completed with status 0", and the phone boots normally (12 November 2026). MindTheGApps also installed (11 November) after choosing Yes at "Install anyway?".
 
 ## Limitations
 
