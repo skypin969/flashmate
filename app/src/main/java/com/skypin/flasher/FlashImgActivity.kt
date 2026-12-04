@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
@@ -23,6 +24,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.SpannableStringBuilder
@@ -123,8 +125,12 @@ class FlashImgActivity : FlasherBase() {
      */
     private fun showFlashConfirm(imgName: String, base: String, product: String, onYes: () -> Unit) {
         val dialog = Dialog(this)
-        // Lebar 342 dp seperti mockup, tetapi tetap muat di layar yang lebih sempit
-        val width = minOf(dp(342), resources.displayMetrics.widthPixels - dp(48))
+        // Lebar kartu 342 dp seperti mockup, tetapi tetap muat di layar yang lebih sempit
+        val screenW = resources.displayMetrics.widthPixels
+        val cardW = minOf(dp(342), screenW - dp(48))
+        // Ruang kosong 40 dp di sekeliling kartu di dalam jendela, supaya bayangan dan cahaya di tepi kartu tidak terpotong
+        val pad = dp(40)
+        val windowW = minOf(cardW + pad * 2, screenW)
 
         // Judul: nama file, nama partisi, dan codename hp memakai huruf mono oranye muda
         val headline = TextView(this).apply {
@@ -143,18 +149,27 @@ class FlashImgActivity : FlasherBase() {
             setLineSpacing(dp(3).toFloat(), 1f)
         }
 
-        // Baris slot: contoh nama partisi slot ditulis dengan huruf mono oranye muda
+        // Baris slot. Kalau nama partisi berakhiran _a atau _b, file ditulis tepat ke nama itu, jadi kalimatnya berbeda.
+        val hasSlotSuffix = base.endsWith("_a") || base.endsWith("_b")
         val slotLine = TextView(this).apply {
-            text = SpannableStringBuilder().apply {
-                append(tr(
-                    "Kalau partisi ini punya slot A dan B, file hanya ditulis ke slot yang sedang dipakai hp (contoh: ",
-                    "If this partition has slots A and B, the file is written only to the slot the phone is using (example: "
-                ))
-                append(monoSpan("boot_a", 12))
-                append(tr(
-                    " kalau slot A yang dipakai). Kalau tidak punya slot, file ditulis langsung ke partisi ini.",
-                    " if slot A is in use). If it has no slots, the file is written directly to this partition."
-                ))
+            text = if (hasSlotSuffix) {
+                tr(
+                    "Nama ini sudah menyebut slotnya, jadi file ditulis ke slot yang Anda ketik, bukan ke slot yang sedang dipakai hp.",
+                    "This name already includes the slot, so the file is written to the slot you typed, not to the slot the phone is using."
+                )
+            } else {
+                // Contoh nama partisi slot ditulis dengan huruf mono oranye muda
+                SpannableStringBuilder().apply {
+                    append(tr(
+                        "Kalau partisi ini punya slot A dan B, file hanya ditulis ke slot yang sedang dipakai hp (contoh: ",
+                        "If this partition has slots A and B, the file is written only to the slot the phone is using (example: "
+                    ))
+                    append(monoSpan("boot_a", 12))
+                    append(tr(
+                        " kalau slot A yang dipakai). Kalau tidak punya slot, file ditulis langsung ke partisi ini.",
+                        " if slot A is in use). If it has no slots, the file is written directly to this partition."
+                    ))
+                }
             }
             setTextColor(ImgColor.SEC)
             textSize = 13f
@@ -244,21 +259,37 @@ class FlashImgActivity : FlasherBase() {
             )
         }
 
-        // Kartu dengan garis pinggir gradasi, dan garis berjalan di tepinya seperti kartu form
+        // Kartu dengan garis pinggir gradasi. Bayangan jatuh seperti mockup: 24 dp ke bawah, hitam 55 %
         val card = FrameLayout(this).apply {
             background = romCard(24, ring = true)
+            elevation = dp(20).toFloat()
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(24).toFloat())
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 28) {
+                outlineAmbientShadowColor = Color.argb(140, 0, 0, 0)
+                outlineSpotShadowColor = Color.argb(140, 0, 0, 0)
+            }
             addView(
                 content,
                 FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
             )
         }
-        val frame = FrameLayout(this).apply {
+        // Garis berjalan di tepi kartu, sama seperti kartu form. Cahaya luarnya tidak lagi terpotong karena ada ruang kosong.
+        val cardWrap = FrameLayout(this).apply {
             clipChildren = false
             addView(
                 card,
                 FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
             )
             addView(romBeam(24))
+        }
+        val frame = FrameLayout(this).apply {
+            clipChildren = false
+            setPadding(pad, pad, pad, pad)
+            addView(cardWrap, FrameLayout.LayoutParams(cardW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         }
 
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -268,7 +299,7 @@ class FlashImgActivity : FlasherBase() {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0.72f)
-            setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
+            setLayout(windowW, WindowManager.LayoutParams.WRAP_CONTENT)
         }
         dialog.show()
     }
