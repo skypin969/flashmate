@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -43,27 +44,69 @@ private const val KIRIM_TUNGGU_MS = 30_000
 private const val REQ_KIRIM_PILIH = 4301
 
 /**
+ * Dilempar saat user membatalkan file yang sedang dikirim. Ini bukan kegagalan,
+ * jadi file yang dibatalkan dicatat sebagai dibatalkan, bukan gagal.
+ */
+private class KirimDibatalkan : RuntimeException()
+
+/**
  * Layar KIRIM FILE: kirim satu atau beberapa file dari hp ini ke hp penerima lewat kabel OTG.
  * Cara kirimnya sama seperti kirim_file_adb.sh: file masuk ke /sdcard/Download di hp penerima.
- * Pemeriksaan perangkat dan pesan gagal juga mengikuti skrip itu.
+ * Tampilan tiap keadaan (pilih, kirim, batalkan, hasil) mengikuti mockup yang sudah disetujui.
  */
 class KirimFileActivity : FlasherBase() {
 
     /** Satu file yang dipilih user. [ukuran] dalam byte. */
     private class Berkas(val uri: Uri, val nama: String, val ukuran: Long)
 
+    /** Tahap kartu di tengah layar. Isi kartu dan tombol di bawahnya mengikuti tahap ini. */
+    private enum class Tahap { AWAL, PILIH, KIRIM, PILIH_BATAL, HASIL }
+
     private val pilihan = ArrayList<Berkas>()
 
     /** true setelah CEK PERANGKAT ADB berhasil. Menjadi false jika hp penerima tidak terdeteksi lagi. */
     @Volatile private var siap = false
 
-    /** Hasil kirim terakhir untuk baris keadaan di kartu pilih file. Kosong jika belum pernah kirim. */
-    @Volatile private var ringkasan = ""
+    @Volatile private var tahap = Tahap.AWAL
+
+    // Keadaan pengiriman yang sedang berjalan, dibaca kartu KIRIM
+    @Volatile private var kirimKe = 0
+    @Volatile private var kirimDari = 0
+    @Volatile private var kirimNama = ""
+    @Volatile private var kirimTerkirim = 0L
+    @Volatile private var kirimTotal = 0L
+    @Volatile private var kirimMs = 0L
+
+    // Hasil pengiriman terakhir, dibaca kartu HASIL
+    @Volatile private var hasilOk = 0
+    @Volatile private var hasilDari = 0
+    @Volatile private var hasilTerkirim = 0L
+    @Volatile private var hasilMs = 0L
+    private val hasilDibatalkan = ArrayList<String>()
+    private val hasilGagal = ArrayList<String>()
+
+    // Pilihan BATALKAN dari user, dibaca di tengah pengiriman file
+    @Volatile private var ditahan = false
+    @Volatile private var batalIndex = -1
+    @Volatile private var batalSemua = false
+
+    /** Aksi tombol oranye di bawah kartu. Berganti sesuai tahap: JALANKAN, BATALKAN, atau KIRIM FILE LAGI. */
+    @Volatile private var aksiOranye: () -> Unit = {}
 
     private lateinit var deviceLine: TextView
     private lateinit var guideSteps: LinearLayout
-    private lateinit var pickNameLine: TextView
-    private lateinit var pickStateLine: TextView
+    private lateinit var kartuWrap: FrameLayout
+    private lateinit var ctaOranye: FrameLayout
+    private lateinit var ctaOranyeLabel: TextView
+    private lateinit var ctaGelap: TextView
+
+    /** Tulisan log yang dipakai FlasherBase. Dipakai untuk mengosongkan log dan mengatur posisi teksnya. */
+    private var logTeks: TextView? = null
+
+    /** Angka di kartu KIRIM yang diganti saat progres berjalan, tanpa membangun ulang kartu. */
+    private var tvUkuran: TextView? = null
+    private var tvKecepatan: TextView? = null
+    private var tvWaktu: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,8 +117,11 @@ class KirimFileActivity : FlasherBase() {
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         buildUi()
         renderGuide()
-        applyState()
+        renderKartu()
         refreshDevice()
+        // Dua pesan awal di log, sama seperti di mockup layar awal
+        log(tr("Tekan CEK PERANGKAT ADB dulu.", "Press CHECK ADB DEVICE first."))
+        log(tr("Pilih file dulu.", "Pick a file first."))
     }
 
     override fun onResume() {
@@ -88,8 +134,8 @@ class KirimFileActivity : FlasherBase() {
     }
 
     /**
-     * Susunan layar: tombol Kembali dan judul, nama hp penerima, kartu langkah, kartu pilih file
-     * dengan tombol CEK PERANGKAT ADB di dalamnya, tombol JALANKAN, dan kotak log di bawah.
+     * Susunan layar: tombol Kembali dan judul, nama hp penerima, kartu langkah, kartu tengah
+     * yang isinya berganti sesuai tahap, tombol di bawah kartu, lalu kotak log.
      */
     private fun buildUi() {
         val content = LinearLayout(this).apply {
@@ -121,7 +167,7 @@ class KirimFileActivity : FlasherBase() {
         titleBlock.addView(deviceLine)
         content.addView(titleBlock)
 
-        // Kartu langkah: judul "Langkah di hp penerima", lalu empat langkah
+        // Kartu langkah: judul "Langkah di hp penerima", lalu lima langkah
         val guideCard = adbCard()
         val guideHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -146,60 +192,23 @@ class KirimFileActivity : FlasherBase() {
         guideCard.addView(guideSteps)
         content.addView(adbFrame(guideCard, 24).apply { layoutParams = lp(top = 12) })
 
-        // Kartu pilih file: baris PILIH FILE, lalu tombol CEK PERANGKAT ADB di dalam kartu yang sama
-        val pickCard = adbCard()
-        val pickRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = adbRowBg(20)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { pilihFile() }
-        }
-        val fileTile = FrameLayout(this).apply {
-            background = adbOrangeTile(14)
-            addView(
-                PathIcon(this@KirimFileActivity, AdbColor.INK, 2f) { adbFileIconPath(it) },
-                FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
-            )
-        }
-        pickRow.addView(fileTile, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
-        val pickText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        pickText.addView(textLine(tr("PILIH FILE", "PICK FILE"), 15f, medium = true, color = AdbColor.TEXT))
-        pickNameLine = textLine("", 12f, color = AdbColor.MUTED, mono = true).apply { setPadding(0, dp(2), 0, 0) }
-        pickStateLine = textLine("", 12f, color = AdbColor.MUTED, mono = true).apply { setPadding(0, dp(2), 0, 0) }
-        pickText.addView(pickNameLine)
-        pickText.addView(pickStateLine)
-        pickRow.addView(pickText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val glass = FrameLayout(this).apply {
-            background = adbGlassCircle()
-            addView(
-                PathIcon(this@KirimFileActivity, AdbColor.PEACH, 2.4f) { adbChevronPath(it, left = false) },
-                FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
-            )
-        }
-        pickRow.addView(glass, LinearLayout.LayoutParams(dp(30), dp(30)))
-        pickCard.addView(
-            pickRow,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        )
-        pickCard.addView(
-            adbGhostButton(tr("CEK PERANGKAT ADB", "CHECK ADB DEVICE")) { onCheck() },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(14) }
-        )
-        content.addView(adbFrame(pickCard, 24).apply { layoutParams = lp(top = 12) })
+        // Kartu tengah: isinya berganti sesuai tahap (pilih file, daftar file, kirim, batalkan, hasil)
+        kartuWrap = FrameLayout(this).apply { layoutParams = lp(top = 12) }
+        content.addView(kartuWrap)
 
-        // Tombol JALANKAN di luar kartu: oranye dengan kilau putih, tinggi 52 dp
+        // Tombol di bawah kartu. JALANKAN, BATALKAN, dan KIRIM FILE LAGI memakai tombol oranye,
+        // LANJUTKAN KIRIM memakai tombol gelap. Hanya salah satu yang tampil.
         val sendFrame = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(14) }
-            addView(
-                adbOrangeCta(tr("JALANKAN", "RUN")) { onSend() },
-                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(52))
-            )
+            ctaOranye = adbOrangeCta(tr("JALANKAN", "RUN"))
+            addView(ctaOranye, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(52)))
+            ctaGelap = adbGhostButton(tr("LANJUTKAN KIRIM", "CONTINUE SENDING")) { lanjutKirim() }
+            ctaGelap.letterSpacing = 0.08f
+            ctaGelap.visibility = View.GONE
+            addView(ctaGelap, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(52)))
         }
         content.addView(sendFrame)
 
@@ -234,7 +243,7 @@ class KirimFileActivity : FlasherBase() {
         setContentView(root)
     }
 
-    /** Isi kartu langkah: empat langkah, sesuai kirim_file_adb.sh. Langkah 3 dan 4 mengikuti kartu yang disetujui. */
+    /** Isi kartu langkah: lima langkah. Nama tombol di langkah 4 dan 5 ditulis tebal berwarna peach. */
     private fun renderGuide() {
         guideSteps.removeAllViews()
         val steps = guideLines()
@@ -249,7 +258,7 @@ class KirimFileActivity : FlasherBase() {
         }
     }
 
-    /** Teks keempat langkah. Nomor langkah ada di lingkaran, jadi tidak ditulis di teks. Nama tombol ditebalkan. */
+    /** Teks kelima langkah. Nomor langkah ada di lingkaran, jadi tidak ditulis di teks. */
     private fun guideLines(): List<CharSequence> {
         val cek = tr("CEK PERANGKAT ADB", "CHECK ADB DEVICE")
         return listOf(
@@ -265,6 +274,11 @@ class KirimFileActivity : FlasherBase() {
             stepText(
                 tr("Tekan $cek, di hp penerima jika muncul popup \"Izinkan debugging USB\" pilih Oke.",
                     "Press $cek, on the receiving phone if the \"Allow USB debugging\" popup appears, choose OK."),
+                cek
+            ),
+            stepText(
+                tr("Setelah $cek berhasil, jangan cabut kabel OTG.",
+                    "After $cek succeeds, do not unplug the OTG cable."),
                 cek
             )
         )
@@ -323,15 +337,382 @@ class KirimFileActivity : FlasherBase() {
         }
     }
 
-    /** Isi kartu pilih file: nama file (atau daftar nama), lalu hasil kirim terakhir. */
-    private fun applyState() {
-        pickNameLine.text = when {
-            pilihan.isEmpty() -> tr("Belum ada file dipilih", "No file picked yet")
-            pilihan.size == 1 -> pilihan[0].nama
-            else -> tr("${pilihan.size} file dipilih: ", "${pilihan.size} files picked: ") +
-                pilihan.joinToString(", ") { it.nama }
+    /** Mengisi kartu tengah dan tombol di bawahnya sesuai [tahap]. */
+    private fun renderKartu() {
+        val kartu = when (tahap) {
+            Tahap.AWAL -> kartuPilihAwal()
+            Tahap.PILIH -> kartuDaftarFile()
+            Tahap.KIRIM -> kartuKirim()
+            Tahap.PILIH_BATAL -> kartuPilihBatal()
+            Tahap.HASIL -> kartuHasil()
         }
-        pickStateLine.text = ringkasan.ifEmpty { tr("Belum dikirim", "Not sent yet") }
+        kartuWrap.removeAllViews()
+        kartuWrap.addView(kartu, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        renderCta()
+    }
+
+    /** Tombol di bawah kartu sesuai tahap: JALANKAN, BATALKAN, KIRIM FILE LAGI, atau LANJUTKAN KIRIM. */
+    private fun renderCta() {
+        val lanjut = tahap == Tahap.PILIH_BATAL
+        ctaOranye.visibility = if (lanjut) View.GONE else View.VISIBLE
+        ctaGelap.visibility = if (lanjut) View.VISIBLE else View.GONE
+        when (tahap) {
+            Tahap.AWAL, Tahap.PILIH -> {
+                ctaOranyeLabel.text = tr("JALANKAN", "RUN")
+                aksiOranye = { onSend() }
+            }
+            Tahap.KIRIM -> {
+                ctaOranyeLabel.text = tr("BATALKAN", "CANCEL")
+                aksiOranye = { onBatalkanTekan() }
+            }
+            Tahap.HASIL -> {
+                ctaOranyeLabel.text = tr("KIRIM FILE LAGI", "SEND FILE AGAIN")
+                aksiOranye = { pilihFile(langsung = true) }
+            }
+            Tahap.PILIH_BATAL -> Unit
+        }
+    }
+
+    /**
+     * Kartu awal: baris PILIH FILE, lalu tombol CEK PERANGKAT ADB di dalam kartu yang sama.
+     * Setelah file dipilih, kartu ini diganti dengan daftar file dan tombol CEK tidak tampil lagi.
+     */
+    private fun kartuPilihAwal(): FrameLayout {
+        val card = adbCard()
+        val baris = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = adbRowBg(20)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { pilihFile() }
+        }
+        val kotakIkon = FrameLayout(this).apply {
+            background = adbOrangeTile(14)
+            addView(
+                PathIcon(this@KirimFileActivity, AdbColor.INK, 2f) { adbFileIconPath(it) },
+                FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+            )
+        }
+        baris.addView(kotakIkon, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
+        val teks = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        teks.addView(textLine(tr("PILIH FILE", "PICK FILE"), 15f, medium = true, color = AdbColor.TEXT))
+        teks.addView(
+            textLine(tr("Belum ada file dipilih", "No file picked yet"), 12f, color = AdbColor.MUTED, mono = true)
+                .apply { setPadding(0, dp(2), 0, 0) }
+        )
+        teks.addView(
+            textLine(tr("Belum dikirim", "Not sent yet"), 12f, color = AdbColor.MUTED, mono = true)
+                .apply { setPadding(0, dp(2), 0, 0) }
+        )
+        baris.addView(teks, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        baris.addView(panahKanan(), LinearLayout.LayoutParams(dp(30), dp(30)))
+        card.addView(
+            baris,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+        card.addView(
+            adbGhostButton(tr("CEK PERANGKAT ADB", "CHECK ADB DEVICE")) { onCheck() },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(14) }
+        )
+        return adbFrame(card, 24)
+    }
+
+    /** Kartu daftar file setelah dipilih: judul "N file dipilih" dengan tanda panah, lalu daftar file yang bisa digulir. */
+    private fun kartuDaftarFile(): FrameLayout {
+        val card = adbCard()
+        tambahKeKartu(card, judulKartu(tr("${pilihan.size} file dipilih", "${pilihan.size} files picked"), panah = true))
+        tambahKeKartu(card, daftarGulir())
+        return bingkaiKartu(card)
+    }
+
+    /** Kartu saat file dikirim: judul berjalan, lalu nama file, ukuran, kecepatan, dan waktu. */
+    private fun kartuKirim(): FrameLayout {
+        val card = adbCard()
+        tambahKeKartu(
+            card,
+            judulKartu(tr("Sedang dikirim $kirimKe dari $kirimDari", "Sending $kirimKe of $kirimDari"), panah = false)
+        )
+        tambahKeKartu(card, barisInfo(tr("File", "File"), kirimNama))
+        tambahKeKartu(card, garisTipis(), dp(1))
+        val baris1 = barisInfo(
+            tr("Ukuran", "Size"),
+            tr("${fmtUkuran(kirimTerkirim)} dari ${fmtUkuran(kirimTotal)}",
+                "${fmtUkuran(kirimTerkirim)} of ${fmtUkuran(kirimTotal)}")
+        )
+        tambahKeKartu(card, baris1)
+        tambahKeKartu(card, garisTipis(), dp(1))
+        val baris2 = barisInfo(tr("Kecepatan", "Speed"), kecepatanRataRata(kirimTerkirim, kirimMs))
+        tambahKeKartu(card, baris2)
+        tambahKeKartu(card, garisTipis(), dp(1))
+        val baris3 = barisInfo(tr("Waktu", "Time"), formatWaktu(kirimMs))
+        tambahKeKartu(card, baris3)
+        tvUkuran = baris1.getChildAt(1) as TextView
+        tvKecepatan = baris2.getChildAt(1) as TextView
+        tvWaktu = baris3.getChildAt(1) as TextView
+        return bingkaiKartu(card)
+    }
+
+    /** Kartu pilihan saat BATALKAN ditekan dan masih ada file lain: batalkan file ini saja, atau semua file. */
+    private fun kartuPilihBatal(): FrameLayout {
+        val card = adbCard()
+        tambahKeKartu(card, judulKartu(tr("Pilih yang mau dibatalkan", "Choose what to cancel"), panah = false))
+        tambahKeKartu(
+            card,
+            pilihanBatal(
+                tr("Batalkan file yang sedang dikirim", "Cancel the file being sent"),
+                tr("Lanjut ke file berikutnya", "Continue to the next file"),
+                oranye = false
+            ) { batalSatuDanLanjut() }
+        )
+        tambahKeKartu(card, View(this), dp(8))
+        tambahKeKartu(
+            card,
+            pilihanBatal(
+                tr("Batalkan semua file", "Cancel all files"),
+                tr("Sisa file tidak dikirim", "The remaining files will not be sent"),
+                oranye = true
+            ) { batalSemuaFile() }
+        )
+        return bingkaiKartu(card)
+    }
+
+    /**
+     * Kartu hasil: jumlah file terkirim, ukuran, kecepatan rata-rata, waktu, lalu baris Dibatalkan
+     * dan Gagal jika ada, dan lokasi file di hp penerima. Jarak antar baris lebih rapat jika ada baris tambahan.
+     */
+    private fun kartuHasil(): FrameLayout {
+        val ada = hasilDibatalkan.isNotEmpty() || hasilGagal.isNotEmpty()
+        val padY = if (ada) 4 else 5
+        val card = adbCard()
+        tambahKeKartu(
+            card,
+            judulKartu(
+                tr("$hasilOk dari $hasilDari file terkirim", "$hasilOk of $hasilDari files sent"),
+                panah = false,
+                padBawah = if (ada) 4 else 6
+            )
+        )
+        tambahKeKartu(card, barisInfo(tr("Ukuran", "Size"), fmtUkuran(hasilTerkirim), padY = padY))
+        tambahKeKartu(card, garisTipis(), dp(1))
+        tambahKeKartu(card, barisInfo(tr("Kecepatan rata-rata", "Average speed"), kecepatanRataRata(hasilTerkirim, hasilMs), padY = padY))
+        tambahKeKartu(card, garisTipis(), dp(1))
+        tambahKeKartu(card, barisInfo(tr("Waktu", "Time"), formatWaktu(hasilMs), padY = padY))
+        if (hasilDibatalkan.isNotEmpty()) {
+            tambahKeKartu(card, garisTipis(), dp(1))
+            tambahKeKartu(card, barisInfo(tr("Dibatalkan", "Cancelled"), ringkasNama(hasilDibatalkan), AdbColor.PEACH, padY))
+        }
+        if (hasilGagal.isNotEmpty()) {
+            tambahKeKartu(card, garisTipis(), dp(1))
+            tambahKeKartu(card, barisInfo(tr("Gagal", "Failed"), ringkasNama(hasilGagal), AdbColor.PEACH, padY))
+        }
+        tambahKeKartu(card, garisTipis(), dp(1))
+        tambahKeKartu(
+            card,
+            barisInfo(tr("Lokasi di hp penerima", "Location on the receiving phone"), "$KIRIM_TUJUAN/", padY = padY)
+        )
+        return bingkaiKartu(card)
+    }
+
+    /**
+     * Kartu dengan garis berjalan di tepinya, seperti kartu daftar, kirim, pilih batal, dan hasil.
+     * Tingginya 177 dp seperti di mockup, supaya tombol di bawahnya tidak bergeser. Jika isinya lebih tinggi
+     * (misalnya hasil yang punya baris Dibatalkan dan Gagal sekaligus), kartu ikut memanjang agar tidak ada baris yang terpotong.
+     */
+    private fun bingkaiKartu(kartu: LinearLayout): FrameLayout {
+        kartu.minimumHeight = dp(177)
+        return adbFrame(kartu, 24)
+    }
+
+    /** Menambah isi ke kartu vertikal dengan lebar penuh. [tinggi] default mengikuti isi. */
+    private fun tambahKeKartu(kartu: LinearLayout, isi: View, tinggi: Int = LinearLayout.LayoutParams.WRAP_CONTENT) {
+        kartu.addView(isi, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, tinggi))
+    }
+
+    /**
+     * Judul kartu: titik oranye lalu tulisan peach. Jika [panah] true, ada tanda panah di kanan.
+     * [padBawah] jarak di bawah judul dalam dp.
+     */
+    private fun judulKartu(teks: String, panah: Boolean, padBawah: Int = 6): LinearLayout {
+        val kepala = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(padBawah))
+        }
+        val kiri = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        kiri.addView(
+            View(this).apply { background = adbOrangeDot() },
+            LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
+        )
+        kiri.addView(textLine(teks, 13f, color = AdbColor.PEACH).apply { typeface = Fonts.semibold })
+        kepala.addView(kiri, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        if (panah) {
+            kepala.addView(panahKanan(), LinearLayout.LayoutParams(dp(30), dp(30)))
+        }
+        return kepala
+    }
+
+    /** Tanda panah ke kanan di dalam lingkaran kaca, dipakai di baris PILIH FILE dan judul daftar file. */
+    private fun panahKanan(): FrameLayout = FrameLayout(this).apply {
+        background = adbGlassCircle()
+        addView(
+            PathIcon(this@KirimFileActivity, AdbColor.PEACH, 2.4f) { adbChevronPath(it, left = false) },
+            FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
+        )
+    }
+
+    /** Daftar file setinggi 109 dp yang bisa digulir. Garis oranye di kanan bergerak mengikuti gulungan. */
+    private fun daftarGulir(): FrameLayout {
+        val isi = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pilihan.forEachIndexed { i, berkas ->
+            if (i > 0) isi.addView(garisTipis(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
+            isi.addView(
+                barisDaftar(berkas.nama, fmtUkuran(berkas.ukuran)),
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            )
+        }
+        val sv = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(isi)
+        }
+        val thumb = View(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.argb(140, 255, 179, 107))
+                cornerRadius = dp(2).toFloat()
+            }
+        }
+        val frame = FrameLayout(this).apply {
+            addView(sv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(109)))
+            addView(thumb, FrameLayout.LayoutParams(dp(3), dp(20), Gravity.END or Gravity.TOP))
+        }
+        // Posisi dan tinggi garis oranye dihitung ulang setiap daftar digulir
+        fun perbarui() {
+            val tinggiIsi = isi.height
+            val tinggiLihat = sv.height
+            if (tinggiLihat <= 0 || tinggiIsi <= tinggiLihat) {
+                thumb.visibility = View.GONE
+                return
+            }
+            thumb.visibility = View.VISIBLE
+            val tinggiGaris = maxOf(dp(20), (tinggiLihat.toLong() * tinggiLihat / tinggiIsi).toInt())
+            val geser = sv.scrollY.toLong() * (tinggiLihat - tinggiGaris) / (tinggiIsi - tinggiLihat)
+            val parameter = FrameLayout.LayoutParams(dp(3), tinggiGaris, Gravity.END or Gravity.TOP)
+            parameter.topMargin = geser.toInt()
+            thumb.layoutParams = parameter
+        }
+        sv.setOnScrollChangeListener { _, _, _, _, _ -> perbarui() }
+        frame.post { perbarui() }
+        return frame
+    }
+
+    /** Satu baris daftar file: nama di kiri dan ukuran di kanan, keduanya JetBrains Mono. */
+    private fun barisDaftar(nama: String, ukuran: String): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(5), dp(12), dp(5))
+        addView(
+            textLine(nama, 12f, color = AdbColor.TEXT, mono = true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        addView(
+            textLine(ukuran, 12f, color = AdbColor.MUTED, mono = true),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { marginStart = dp(12) }
+        )
+    }
+
+    /** Baris label dan nilai di kartu info. Nilai rata kanan dengan JetBrains Mono. [padY] jarak atas dan bawah baris. */
+    private fun barisInfo(label: String, nilai: String, warna: Int = AdbColor.TEXT, padY: Int = 5): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(padY), 0, dp(padY))
+            addView(
+                textLine(label, 12f, medium = true, color = AdbColor.SEC),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            addView(textLine(nilai, 12f, color = warna, mono = true).apply {
+                gravity = Gravity.END
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+        }
+
+    /** Garis tipis pemisah baris di dalam kartu. Tingginya diatur saat ditambahkan. */
+    private fun garisTipis(): View = View(this).apply { setBackgroundColor(AdbColor.DIVIDER) }
+
+    /** Satu pilihan di kartu BATALKAN. [oranye] true untuk pilihan membatalkan semua file. */
+    private fun pilihanBatal(judul: String, keterangan: String, oranye: Boolean, aksi: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = if (oranye) {
+                GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(Color.argb(56, 255, 105, 0), Color.argb(20, 255, 105, 0))
+                ).apply {
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), Color.argb(140, 255, 105, 0))
+                }
+            } else {
+                GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(AdbColor.SUB, AdbColor.SUB_END)
+                ).apply {
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), Color.argb(102, 255, 205, 160))
+                }
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { aksi() }
+            addView(textLine(judul, 14f, medium = true, color = if (oranye) AdbColor.PEACH else AdbColor.TEXT).apply {
+                if (oranye) typeface = Fonts.bold
+            })
+            addView(textLine(keterangan, 12f, medium = true, color = AdbColor.SEC).apply {
+                setPadding(0, dp(2), 0, 0)
+            })
+        }
+
+    /** Nama satu file jika hanya ada satu, selain itu jumlah file. */
+    private fun ringkasNama(daftar: List<String>): String =
+        if (daftar.size == 1) daftar[0] else tr("${daftar.size} file", "${daftar.size} files")
+
+    /** Mengisi ulang angka di kartu KIRIM. Dipanggil dari thread kirim, lalu diterapkan di layar. */
+    private fun tampilkanProgres(terkirim: Long, ms: Long) {
+        kirimTerkirim = terkirim
+        kirimMs = ms
+        val ukuran = tr("${fmtUkuran(terkirim)} dari ${fmtUkuran(kirimTotal)}",
+            "${fmtUkuran(terkirim)} of ${fmtUkuran(kirimTotal)}")
+        val kecepatan = kecepatanRataRata(terkirim, ms)
+        val waktu = formatWaktu(ms)
+        runOnUiThread {
+            tvUkuran?.text = ukuran
+            tvKecepatan?.text = kecepatan
+            tvWaktu?.text = waktu
+        }
+    }
+
+    /** Posisi teks log. Rata bawah saat dan sesudah kirim file, rata atas saat CEK dan pemeriksaan. */
+    private fun aturLogBawah(bawah: Boolean) {
+        runOnUiThread {
+            logTeks?.gravity = if (bawah) Gravity.BOTTOM else Gravity.TOP
+        }
+    }
+
+    /** Menghapus isi log. Dipanggil di awal CEK PERANGKAT ADB dan JALANKAN, seperti di mockup. */
+    private fun kosongkanLog() {
+        runOnUiThread {
+            logTeks?.text = ""
+        }
     }
 
     /** Mengatur status siap, lalu memperbarui nama hp penerima di layar. */
@@ -354,13 +735,16 @@ class KirimFileActivity : FlasherBase() {
         }
     }
 
-    /** PILIH FILE: file manager dengan pilihan banyak file dan semua jenis file, seperti PILIH FILE ZIP di ADB SIDELOAD. */
-    private fun pilihFile() {
+    /**
+     * PILIH FILE: file manager dengan pilihan banyak file dan semua jenis file, seperti PILIH FILE ZIP di ADB SIDELOAD.
+     * [langsung] true untuk KIRIM FILE LAGI. Tidak perlu CEK dulu, karena JALANKAN memeriksa hp penerima sendiri.
+     */
+    private fun pilihFile(langsung: Boolean = false) {
         if (busy) {
             log(tr("Tunggu proses berjalan selesai dulu.", "Wait for the running task to finish."))
             return
         }
-        if (!siap) {
+        if (!langsung && !siap) {
             log(tr("Tekan CEK PERANGKAT ADB dulu.", "Press CHECK ADB DEVICE first."))
             return
         }
@@ -394,8 +778,8 @@ class KirimFileActivity : FlasherBase() {
         }
         pilihan.clear()
         pilihan.addAll(baru)
-        ringkasan = ""
-        runOnUiThread { applyState() }
+        tahap = Tahap.PILIH
+        renderKartu()
     }
 
     /**
@@ -403,10 +787,16 @@ class KirimFileActivity : FlasherBase() {
      * tidak ada pesan apa pun, karena kartu langkah sudah menjelaskan bahwa hp penerima harus mengisi daya.
      */
     private fun onCheck() {
+        if (busy) {
+            log(tr("Tunggu proses berjalan selesai dulu.", "Wait for the running task to finish."))
+            return
+        }
         if (adbDeviceName() == null) {
             setSiap(false)
             return
         }
+        aturLogBawah(false)
+        kosongkanLog()
         runTask(tr("CEK PERANGKAT ADB", "CHECK ADB DEVICE")) {
             val kunci = AdbKey.ambil(this)
             val terhubung = withAdb(retryOnPermission = { onCheck() }) { adb ->
@@ -424,19 +814,27 @@ class KirimFileActivity : FlasherBase() {
         }
     }
 
-    /** JALANKAN: memeriksa hp penerima lagi sebelum mengirim, seperti ka_utama di kirim_file_adb.sh. */
+    /** JALANKAN: memeriksa hp penerima sendiri, lalu mengirim semua file. Tidak perlu CEK dulu. */
     private fun onSend() {
         if (pilihan.isEmpty()) {
             log(tr("Pilih file dulu.", "Pick a file first."))
             return
         }
-        if (!siap || adbDeviceName() == null) {
-            setSiap(false)
-            log(tr("Tekan CEK PERANGKAT ADB dulu.", "Press CHECK ADB DEVICE first."))
+        if (busy) {
+            log(tr("Tunggu proses berjalan selesai dulu.", "Wait for the running task to finish."))
             return
         }
         val daftar = pilihan.toList()
+        aturLogBawah(false)
+        kosongkanLog()
         runTask(tr("KIRIM FILE", "SEND FILE")) {
+            // Hp penerima diperiksa lagi di sini, sama seperti ka_utama di kirim_file_adb.sh
+            if (adbDeviceName() == null) {
+                setSiap(false)
+                log(tr("Perangkat penerima belum terdeteksi. Pasang kabel OTG, lalu tekan JALANKAN lagi.",
+                    "The receiving device was not detected. Connect the OTG cable, then press RUN again."))
+                return@runTask
+            }
             val kunci = AdbKey.ambil(this)
             withAdb(retryOnPermission = { onSend() }) { adb ->
                 if (adb.connectAuth(kunci, KIRIM_TUNGGU_MS)) {
@@ -452,94 +850,191 @@ class KirimFileActivity : FlasherBase() {
     }
 
     /**
+     * BATALKAN saat mengirim. Jika file yang sedang dikirim adalah yang terakhir, langsung dibatalkan.
+     * Jika masih ada file lain, pengiriman ditahan dan user memilih dulu.
+     */
+    private fun onBatalkanTekan() {
+        if (tahap != Tahap.KIRIM) return
+        if (kirimKe >= kirimDari) {
+            batalIndex = kirimKe - 1
+            return
+        }
+        ditahan = true
+        log(tr("Pengiriman ditahan sementara.", "Sending is paused for now."))
+        tahap = Tahap.PILIH_BATAL
+        renderKartu()
+    }
+
+    /** Pilihan "Batalkan file yang sedang dikirim": file ini dibatalkan, lalu lanjut ke file berikutnya. */
+    private fun batalSatuDanLanjut() {
+        if (tahap != Tahap.PILIH_BATAL) return
+        batalIndex = kirimKe - 1
+        ditahan = false
+        tahap = Tahap.KIRIM
+        renderKartu()
+    }
+
+    /** Pilihan "Batalkan semua file": file ini dan semua sisanya tidak dikirim. */
+    private fun batalSemuaFile() {
+        if (tahap != Tahap.PILIH_BATAL) return
+        batalSemua = true
+        ditahan = false
+        tahap = Tahap.KIRIM
+        renderKartu()
+    }
+
+    /** LANJUTKAN KIRIM: pengiriman yang ditahan dilanjutkan. */
+    private fun lanjutKirim() {
+        if (tahap != Tahap.PILIH_BATAL) return
+        ditahan = false
+        tahap = Tahap.KIRIM
+        renderKartu()
+    }
+
+    /**
      * Mengirim semua file satu per satu, sama seperti ka_kirim_banyak di kirim_file_adb.sh.
-     * Jika satu file gagal, lanjut ke file berikutnya. Hasil dicatat per file: OK atau !!.
+     * Jika satu file gagal, lanjut ke file berikutnya. File yang dibatalkan user dilewati dan dicatat.
      */
     private fun kirimSemua(adb: AdbSideload, daftar: List<Berkas>) {
-        var ok = 0
+        val mulai = SystemClock.uptimeMillis()
+        kirimDari = daftar.size
+        kirimTotal = daftar.sumOf { it.ukuran }
+        kirimTerkirim = 0L
+        kirimMs = 0L
+        hasilOk = 0
+        hasilDari = daftar.size
+        hasilTerkirim = 0L
+        hasilMs = 0L
+        hasilDibatalkan.clear()
+        hasilGagal.clear()
+        batalIndex = -1
+        batalSemua = false
+        ditahan = false
+        aturLogBawah(true)
         log(tr("Jangan cabut kabel OTG sampai layar ini selesai.",
             "Do not unplug the OTG cable until this screen finishes."))
-        daftar.forEachIndexed { i, berkas ->
-            log("[${i + 1}/${daftar.size}] " + tr("kirim", "send") + " " + berkas.nama)
-            val mulai = SystemClock.uptimeMillis()
-            var terakhir = 0L
-            try {
-                val aliran = contentResolver.openInputStream(berkas.uri)
-                    ?: throw IOException(tr("Gagal membuka file.", "Failed to open the file."))
-                aliran.use { isi ->
-                    adb.pushFile("$KIRIM_TUJUAN/${berkas.nama}", KIRIM_MODE, queryMtime(berkas.uri), isi) { terkirim ->
-                        val kini = SystemClock.uptimeMillis()
-                        // Baris status diganti sekitar tiap 0,1 detik, seperti layar kirim di kirim_file_adb.sh
-                        if (kini - terakhir >= 110L) {
-                            terakhir = kini
-                            logStatus(statusKirim(berkas, terkirim, kini - mulai))
+        var terkirimSebelum = 0L
+        try {
+            for ((i, berkas) in daftar.withIndex()) {
+                if (batalSemua) {
+                    // BATALKAN SEMUA: file ini dan semua sisanya tidak dikirim
+                    val sisa = daftar.size - i
+                    val lain = if (sisa == 1) {
+                        tr("1 file lain tidak dikirim.", "1 other file was not sent.")
+                    } else {
+                        tr("$sisa file lain tidak dikirim.", "$sisa other files were not sent.")
+                    }
+                    log(lain)
+                    for (k in i until daftar.size) hasilDibatalkan.add(daftar[k].nama)
+                    break
+                }
+                kirimKe = i + 1
+                kirimNama = berkas.nama
+                log("[${i + 1}/${daftar.size}] " + tr("kirim", "send") + " " + berkas.nama)
+                runOnUiThread {
+                    // Jika pengiriman sudah ditahan, kartu tetap menampilkan pilihan BATALKAN
+                    tahap = if (ditahan) Tahap.PILIH_BATAL else Tahap.KIRIM
+                    renderKartu()
+                }
+                var terakhir = 0L
+                try {
+                    val aliran = contentResolver.openInputStream(berkas.uri)
+                        ?: throw IOException(tr("Gagal membuka file.", "Failed to open the file."))
+                    aliran.use { isi ->
+                        adb.pushFile("$KIRIM_TUJUAN/${berkas.nama}", KIRIM_MODE, queryMtime(berkas.uri), isi) { terkirim ->
+                            // Ditahan: tunggu sampai user memilih LANJUTKAN KIRIM, atau membatalkan file ini
+                            while (ditahan && batalIndex != i && !batalSemua) Thread.sleep(100)
+                            if (batalSemua || batalIndex == i) throw KirimDibatalkan()
+                            // Angka di kartu KIRIM diperbarui sekitar tiap 0,1 detik
+                            val kini = SystemClock.uptimeMillis()
+                            if (kini - terakhir >= 110L) {
+                                terakhir = kini
+                                tampilkanProgres(terkirimSebelum + terkirim, kini - mulai)
+                            }
                         }
                     }
+                    terkirimSebelum += berkas.ukuran
+                    hasilOk++
+                    hasilTerkirim = terkirimSebelum
+                    log("OK  " + berkas.nama)
+                } catch (e: KirimDibatalkan) {
+                    if (batalIndex == i) batalIndex = -1
+                    hasilDibatalkan.add(berkas.nama)
+                    log(tr("!!  ${berkas.nama} dibatalkan", "!!  ${berkas.nama} cancelled"))
+                } catch (e: AdbPushException) {
+                    hasilGagal.add(berkas.nama)
+                    log(tr("!!  ${berkas.nama} gagal: ", "!!  ${berkas.nama} failed: ") + pesanGagal(e.alasan))
+                    if (e.alasan == AlasanGagal.PUTUS || e.alasan == AlasanGagal.BELUM_DIIZINKAN) setSiap(false)
+                } catch (e: IOException) {
+                    hasilGagal.add(berkas.nama)
+                    log(tr("!!  ${berkas.nama} gagal: file tidak bisa dibaca",
+                        "!!  ${berkas.nama} failed: the file could not be read"))
                 }
-                clearStatus()
-                ok++
-                log("OK  " + berkas.nama)
-            } catch (e: AdbPushException) {
-                clearStatus()
-                log("!!  " + berkas.nama)
-                log(pesanGagal(e.alasan))
-                if (e.alasan == AlasanGagal.PUTUS || e.alasan == AlasanGagal.BELUM_DIIZINKAN) setSiap(false)
-            } catch (e: IOException) {
-                clearStatus()
-                log("!!  " + berkas.nama)
-                log(tr("Gagal membaca file.", "Failed to read the file."))
+            }
+            hasilMs = SystemClock.uptimeMillis() - mulai
+            if (hasilOk < daftar.size) {
+                log(tr("Selesai: $hasilOk dari ${daftar.size} file berhasil dikirim.",
+                    "Done: $hasilOk of ${daftar.size} files sent."))
+            }
+            // Belum ada file yang terkirim: layar kembali ke tampilan awal untuk memilih file lagi
+            val kembaliAwal = hasilOk == 0 && hasilGagal.isEmpty()
+            runOnUiThread {
+                if (kembaliAwal) {
+                    pilihan.clear()
+                    tahap = Tahap.AWAL
+                } else {
+                    tahap = Tahap.HASIL
+                }
+                renderKartu()
+            }
+        } finally {
+            ditahan = false
+            // Jika pengiriman berhenti karena galat, layar tidak boleh tertinggal di tahap kirim
+            runOnUiThread {
+                if (tahap == Tahap.KIRIM || tahap == Tahap.PILIH_BATAL) {
+                    tahap = Tahap.HASIL
+                    renderKartu()
+                }
             }
         }
-        if (daftar.size == 1 && ok == 1) {
-            log(tr("File berhasil dikirim.", "File sent successfully."))
-        } else {
-            log(tr("Selesai: $ok dari ${daftar.size} file berhasil dikirim.",
-                "Done: $ok of ${daftar.size} files sent."))
-        }
-        log(tr("Lokasi di hp penerima: $KIRIM_TUJUAN/", "Location on the receiving phone: $KIRIM_TUJUAN/"))
-        ringkasan = when {
-            ok == daftar.size -> tr("Terkirim", "Sent")
-            ok == 0 -> tr("Gagal dikirim", "Failed to send")
-            else -> tr("$ok dari ${daftar.size} terkirim", "$ok of ${daftar.size} sent")
-        }
-        runOnUiThread { applyState() }
     }
 
-    /** Baris status saat mengirim: jumlah terkirim, kecepatan rata-rata, dan waktu berjalan (mm:ss). */
-    private fun statusKirim(berkas: Berkas, terkirim: Long, ms: Long): String {
+    /** Ukuran dalam GB jika 1 GB atau lebih, dalam MB jika 100 KB atau lebih, selain itu dalam KB. */
+    private fun fmtUkuran(bytes: Long): String = when {
+        bytes >= 1073741824L -> String.format(Locale.ROOT, "%.1f GB", bytes / 1073741824.0)
+        bytes >= 102400L -> String.format(Locale.ROOT, "%.1f MB", bytes / 1048576.0)
+        else -> String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0)
+    }
+
+    /** Kecepatan rata-rata dalam MB/s dari jumlah byte dan waktu berjalan (ms). */
+    private fun kecepatanRataRata(bytes: Long, ms: Long): String {
         val detik = maxOf(ms, 1L) / 1000.0
-        val kecepatan = String.format(Locale.ROOT, "%.1f", terkirim / detik / 1048576.0)
-        val total = ms / 1000
-        val waktu = String.format(Locale.ROOT, "%02d:%02d", total / 60, total % 60)
-        return tr("Mengirim: ", "Sending: ") + fmtUkuran(terkirim) + tr(" dari ", " of ") +
-            fmtUkuran(berkas.ukuran) + " · " + kecepatan + " MB/s · " + waktu
+        return String.format(Locale.ROOT, "%.1f", bytes / detik / 1048576.0) + " MB/s"
     }
 
-    /** Ukuran dalam GB jika 1 GB atau lebih, selain itu dalam MB. */
-    private fun fmtUkuran(bytes: Long): String =
-        if (bytes >= 1073741824L) {
-            String.format(Locale.ROOT, "%.1f GB", bytes / 1073741824.0)
-        } else {
-            String.format(Locale.ROOT, "%.1f MB", bytes / 1048576.0)
-        }
+    /** Waktu berjalan dalam format mm:ss. */
+    private fun formatWaktu(ms: Long): String {
+        val total = ms / 1000
+        return String.format(Locale.ROOT, "%02d:%02d", total / 60, total % 60)
+    }
 
-    /** Pesan untuk satu file yang gagal, sesuai ka_pesan_gagal di kirim_file_adb.sh. */
+    /** Alasan satu file gagal, dipakai di baris "gagal: ...". Artinya sama dengan ka_pesan_gagal di kirim_file_adb.sh. */
     private fun pesanGagal(alasan: AlasanGagal): String = when (alasan) {
         AlasanGagal.PUTUS -> tr(
-            "Sambungan ke hp penerima putus. Cek kabel OTG, lalu coba lagi.",
-            "Connection to the receiving phone was lost. Check the OTG cable, then try again."
+            "sambungan ke hp penerima putus",
+            "the connection to the receiving phone was lost"
         )
         AlasanGagal.BELUM_DIIZINKAN -> tr(
-            "Izinkan USB debugging di hp penerima, lalu coba lagi.",
-            "Allow USB debugging on the receiving phone, then try again."
+            "USB debugging belum diizinkan",
+            "USB debugging was not allowed"
         )
         AlasanGagal.RUANG_PENUH -> tr(
-            "Ruang penyimpanan di hp penerima tidak cukup.",
-            "Not enough storage space on the receiving phone."
+            "hp penerima kehabisan ruang",
+            "the receiving phone ran out of space"
         )
         AlasanGagal.GAGAL -> tr(
-            "Pengiriman gagal. Cek kabel OTG dan hp penerima, lalu coba lagi.",
-            "Sending failed. Check the OTG cable and the receiving phone, then try again."
+            "pengiriman gagal",
+            "sending failed"
         )
     }
 
@@ -700,8 +1195,11 @@ class KirimFileActivity : FlasherBase() {
             setOnClickListener { onClick() }
         }
 
-    /** Tombol oranye dengan kilau putih yang berjalan, sama seperti tombol JALANKAN di ADB SIDELOAD. */
-    private fun adbOrangeCta(label: String, onClick: () -> Unit): FrameLayout {
+    /**
+     * Tombol oranye dengan kilau putih yang berjalan, sama seperti tombol JALANKAN di ADB SIDELOAD.
+     * Labelnya disimpan di [ctaOranyeLabel] supaya bisa diganti. Klik memanggil [aksiOranye].
+     */
+    private fun adbOrangeCta(label: String): FrameLayout {
         val cta = FrameLayout(this).apply {
             background = LayerDrawable(arrayOf<Drawable>(
                 GradientDrawable(
@@ -732,7 +1230,7 @@ class KirimFileActivity : FlasherBase() {
             background = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), null, null)
             isClickable = true
             isFocusable = true
-            setOnClickListener { onClick() }
+            setOnClickListener { aksiOranye() }
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -742,10 +1240,11 @@ class KirimFileActivity : FlasherBase() {
                 AdbBoltView(this@KirimFileActivity, AdbColor.INK),
                 LinearLayout.LayoutParams(dp(10), dp(12)).apply { marginEnd = dp(9) }
             )
-            addView(textLine(label, 16f, color = AdbColor.INK).apply {
+            ctaOranyeLabel = textLine(label, 16f, color = AdbColor.INK).apply {
                 typeface = Fonts.bold
                 letterSpacing = 0.1f
-            })
+            }
+            addView(ctaOranyeLabel)
             addView(
                 AdbBoltView(this@KirimFileActivity, AdbColor.INK),
                 LinearLayout.LayoutParams(dp(10), dp(12)).apply { marginStart = dp(9) }
@@ -816,6 +1315,10 @@ class KirimFileActivity : FlasherBase() {
             addView(title)
         }
         box.addView(head, 0)
+        // Isi log dipakai untuk mengatur posisi teks: rata atas atau rata bawah (lihat aturLogBawah)
+        val isiLog = box.getChildAt(1) as ScrollView
+        isiLog.isFillViewport = true
+        logTeks = isiLog.getChildAt(0) as TextView
         (title as? TextView)?.apply {
             setTextColor(AdbColor.PEACH)
             textSize = 13f
