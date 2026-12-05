@@ -73,6 +73,15 @@ private const val KIRIM_ANTRE = 64
 private const val KIRIM_BATAS_USB_MS = 60_000L
 
 /**
+ * Keinginan ukuran jendela kirim (ASB) saat membuka layanan sync, dikirim lewat arg1 pada OPEN. Sama dengan contoh di
+ * dokumen delayed ACK adb (1 MiB). Hp yang tidak mengenal fitur ini menutup layanan sync, lalu KIRIM FILE memakai cara biasa.
+ */
+private const val KIRIM_JENDELA_TERTUNDA = 1024 * 1024
+
+/** Ukuran WRTE saat balasan tertunda aktif. Lebih kecil dari 1 MB supaya beberapa WRTE muat di dalam jendela sekaligus. */
+private const val KIRIM_WRTE_TERTUNDA = 256 * 1024
+
+/**
  * Protokol ADB sideload di atas USB bulk. Satu objek = satu sesi koneksi.
  * Pesan ADB: header 24 byte (perintah, arg0, arg1, panjang, checksum, magic) lalu data.
  * Recovery meminta blok dengan nomor 8 digit, Flashmate mengirim isi blok itu,
@@ -123,7 +132,7 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
                 b.clear()
                 b.put(src, off + sudah, n)
                 b.flip()
-                if (!permintaan[s].queue(b, n)) {
+                if (!permintaan[s].queue(b)) {
                     bebas.add(s)
                     throw AdbPushException(
                         AlasanGagal.PUTUS,
@@ -225,6 +234,12 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
 
     /** Jumlah byte yang sudah terisi di [wadahKirim]. */
     private var isiWadahKirim = 0
+
+    /** Diisi true jika hp penerima menyetujui balasan tertunda untuk layanan sync. Hanya KIRIM FILE. */
+    private var asbAktif = false
+
+    /** Sisa byte yang boleh dikirim sebelum menunggu OKAY (available send bytes). Hanya dipakai saat [asbAktif]. */
+    private var asb = 0
 
     /** Codename perangkat dari pesan koneksi. Kosong jika pesan tidak memuatnya. */
     var codename = ""
@@ -377,20 +392,28 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
      * [onProgress] dipanggil dengan jumlah byte yang sudah terkirim. Kegagalan dilaporkan lewat [AdbPushException].
      */
     fun pushFile(tujuan: String, mode: Int, mtime: Long, isi: InputStream, onProgress: (Long) -> Unit) {
-        val localId = ++syncId
+        var localId = ++syncId
         val spec = "$tujuan,$mode".toByteArray(Charsets.UTF_8)
         if (spec.size > SYNC_DATA_MAX) {
             throw AdbPushException(AlasanGagal.GAGAL, tr("Nama file terlalu panjang.", "The file name is too long."))
         }
         syncSelesai = false
         okayTertunda = false
-        // Ukuran WRTE mengikuti batas hp penerima, paling besar 1 MB
-        wadahKirim = ByteArray(minOf(peerMaxData, ADB_HOST_MAX_KIRIM))
+        asbAktif = false
+        asb = 0
         isiWadahKirim = 0
         var remoteId = 0
         val pengirim = PengirimKirim(conn, epOut)
         try {
-            remoteId = syncOpen(pengirim, localId)
+            remoteId = syncOpen(pengirim, localId, minta = true)
+            if (remoteId == 0) {
+                // Hp penerima menolak balasan tertunda. Layanan sync dibuka ulang dengan cara biasa, memakai id baru.
+                localId = ++syncId
+                remoteId = syncOpen(pengirim, localId, minta = false)
+            }
+            // Ukuran WRTE mengikuti batas hp penerima, paling besar 1 MB. Saat balasan tertunda, dibuat lebih kecil.
+            val ukuranWrte = if (asbAktif) KIRIM_WRTE_TERTUNDA else ADB_HOST_MAX_KIRIM
+            wadahKirim = ByteArray(minOf(peerMaxData, ukuranWrte))
             val buf = ByteArray(8 + SYNC_DATA_MAX)
             // Permintaan SEND: "SEND", panjang, lalu "tujuan,mode"
             syncHeader(buf, "SEND", spec.size)
@@ -411,7 +434,8 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
             syncHeader(buf, "DONE", mtime.toInt())
             tulisWadah(pengirim, localId, remoteId, buf, 8)
             kirimWadah(pengirim, localId, remoteId)
-            syncTungguOkay(pengirim, localId, remoteId)
+            // Dengan balasan tertunda, OKAY yang masih tersisa dibaca bersama balasan akhir di syncTungguJawaban
+            if (!asbAktif) syncTungguOkay(pengirim, localId, remoteId)
             syncTungguJawaban(pengirim, localId, remoteId)
         } catch (e: AdbException) {
             throw AdbPushException(AlasanGagal.PUTUS, e.message ?: "")
@@ -423,14 +447,25 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
         }
     }
 
-    /** Membuka layanan "sync:". Mengembalikan id perangkat untuk pesan berikutnya. */
-    private fun syncOpen(pengirim: PengirimKirim, localId: Int): Int {
+    /**
+     * Membuka layanan "sync:". Mengembalikan id perangkat untuk pesan berikutnya. Jika [minta] true, OPEN membawa
+     * keinginan balasan tertunda. OKAY yang berisi 4 byte berarti hp setuju dan angka itu jadi ASB awal. Jika hp
+     * menolak dengan CLSE, fungsi ini mengembalikan 0 supaya pemanggil membuka ulang tanpa keinginan itu.
+     */
+    private fun syncOpen(pengirim: PengirimKirim, localId: Int, minta: Boolean): Int {
         val svc = "sync:\u0000".toByteArray(Charsets.US_ASCII)
-        kirimMsg(pengirim, ADB_OPEN, localId, 0, svc, 0, svc.size)
+        kirimMsg(pengirim, ADB_OPEN, localId, if (minta) KIRIM_JENDELA_TERTUNDA else 0, svc, 0, svc.size)
         while (true) {
             val m = syncBaca(localId)
-            if (m.cmd == ADB_OKAY) return m.arg0
+            if (m.cmd == ADB_OKAY) {
+                // OKAY tanpa isi 4 byte berarti cara biasa, dengan atau tanpa keinginan tadi
+                val setuju = minta && m.data.size == 4
+                asb = if (setuju) bacaAngka(m.data) else 0
+                asbAktif = setuju && asb > 0
+                return m.arg0
+            }
             if (m.cmd == ADB_CLSE) {
+                if (minta) return 0
                 throw AdbPushException(
                     AlasanGagal.GAGAL,
                     tr("Layanan sync ditolak perangkat.", "The sync service was refused by the device.")
@@ -455,14 +490,20 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
     }
 
     /**
-     * Mengirim isi penampung sebagai satu WRTE, lalu mengosongkannya. Protokol ADB hanya menerima satu WRTE
-     * sebelum dibalas OKAY, jadi OKAY pesan sebelumnya ditunggu dulu. Checksum dihitung sebelum menunggu,
+     * Mengirim isi penampung sebagai satu WRTE, lalu mengosongkannya. Tanpa balasan tertunda, OKAY pesan sebelumnya
+     * ditunggu dulu, karena protokol ADB hanya menerima satu WRTE sebelum dibalas OKAY. Dengan balasan tertunda,
+     * WRTE terus dikirim selama ASB masih positif. Checksum dihitung sebelum menunggu,
      * supaya USB tidak ikut menunggu perhitungan itu. Hanya untuk KIRIM FILE.
      */
     private fun kirimWadah(pengirim: PengirimKirim, localId: Int, remoteId: Int) {
         if (isiWadahKirim == 0) return
         val sum = checksum(wadahKirim, 0, isiWadahKirim)
-        if (okayTertunda) syncTungguOkay(pengirim, localId, remoteId)
+        if (asbAktif) {
+            while (asb <= 0) syncTungguSatu(pengirim, localId, remoteId)
+            asb -= isiWadahKirim
+        } else if (okayTertunda) {
+            syncTungguOkay(pengirim, localId, remoteId)
+        }
         kirimMsg(pengirim, ADB_WRTE, localId, remoteId, wadahKirim, 0, isiWadahKirim, sum)
         okayTertunda = true
         isiWadahKirim = 0
@@ -488,7 +529,7 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
                 return
             }
             if (m.cmd == ADB_WRTE) {
-                kirimMsg(pengirim, ADB_OKAY, localId, remoteId)
+                akuiWrte(pengirim, localId, remoteId, m)
                 syncCekBalasan(m.data)
             } else if (m.cmd == ADB_CLSE) {
                 throw AdbPushException(
@@ -504,7 +545,7 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
         while (!syncSelesai) {
             val m = syncBaca(localId)
             if (m.cmd == ADB_WRTE) {
-                kirimMsg(pengirim, ADB_OKAY, localId, remoteId)
+                akuiWrte(pengirim, localId, remoteId, m)
                 syncCekBalasan(m.data)
             } else if (m.cmd == ADB_CLSE) {
                 throw AdbPushException(
@@ -515,6 +556,46 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
             }
         }
     }
+
+    /**
+     * Membaca satu pesan saat ASB sudah habis (balasan tertunda). OKAY menambah ASB sesuai isinya, WRTE dibalas lalu dicek.
+     * OKAY tanpa isi 4 byte dianggap tidak dikenal, karena jumlah jendelanya tidak bisa dihitung. Hanya untuk KIRIM FILE.
+     */
+    private fun syncTungguSatu(pengirim: PengirimKirim, localId: Int, remoteId: Int) {
+        val m = syncBaca(localId)
+        when (m.cmd) {
+            ADB_OKAY -> {
+                if (m.data.size != 4) {
+                    throw AdbPushException(AlasanGagal.GAGAL, tr("Balasan USB tidak dikenal.", "Unknown USB reply."))
+                }
+                asb += bacaAngka(m.data)
+            }
+            ADB_WRTE -> {
+                akuiWrte(pengirim, localId, remoteId, m)
+                syncCekBalasan(m.data)
+            }
+            ADB_CLSE -> throw AdbPushException(
+                AlasanGagal.GAGAL,
+                tr("Layanan sync ditutup perangkat.", "The device closed the sync service.")
+            )
+        }
+    }
+
+    /**
+     * Membalas WRTE dari perangkat dengan OKAY. Saat balasan tertunda, OKAY membawa jumlah byte yang diterima dari WRTE itu.
+     * Hanya untuk KIRIM FILE.
+     */
+    private fun akuiWrte(pengirim: PengirimKirim, localId: Int, remoteId: Int, m: Msg) {
+        if (asbAktif) {
+            val terima = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(m.data.size).array()
+            kirimMsg(pengirim, ADB_OKAY, localId, remoteId, terima, 0, terima.size)
+        } else {
+            kirimMsg(pengirim, ADB_OKAY, localId, remoteId)
+        }
+    }
+
+    /** Membaca angka 32-bit little-endian dari 4 byte pertama [data]. */
+    private fun bacaAngka(data: ByteArray): Int = ByteBuffer.wrap(data, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int
 
     /** Membaca balasan sync. "OKAY" menandai sukses, "FAIL" dilempar sebagai [AdbPushException], data lain diabaikan. */
     private fun syncCekBalasan(data: ByteArray) {
