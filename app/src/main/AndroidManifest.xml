@@ -21,6 +21,10 @@
             android:name=".AdbSideloadActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
+        <activity
+            android:name=".KirimFileActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
     </application>
 
 </manifest>

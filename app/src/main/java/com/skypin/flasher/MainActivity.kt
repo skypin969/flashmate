@@ -32,6 +32,10 @@ import android.view.ViewOutlineProvider
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -341,6 +345,36 @@ class MainActivity : FlasherBase() {
         row.addView(col)
         row.addView(chevronBadge())
         return row
+    }
+
+    /** Titik halaman di bawah menu: titik aktif memanjang oranye, titik lain abu-abu transparan. */
+    private fun pageDots(pager: MenuPager): LinearLayout {
+        val titik = ArrayList<View>()
+        val deret = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = lp(top = 14)
+        }
+        repeat(pager.jumlahHalaman) {
+            val v = View(this)
+            titik.add(v)
+            deret.addView(v)
+        }
+        fun tandai(aktif: Int) {
+            titik.forEachIndexed { i, v ->
+                val terpilih = i == aktif
+                v.background = GradientDrawable().apply {
+                    cornerRadius = dp(999).toFloat()
+                    setColor(if (terpilih) HOME_ORANGE else Color.argb(89, 255, 255, 255))
+                }
+                v.layoutParams = LinearLayout.LayoutParams(dp(if (terpilih) 18 else 6), dp(6)).apply {
+                    marginStart = if (i == 0) 0 else dp(6)
+                }
+            }
+        }
+        tandai(0)
+        pager.onHalamanBerubah = { tandai(it) }
+        return deret
     }
 
     /** Gambar vektor dari res/drawable, dipakai sebagai ikon di dalam ubin. */
@@ -719,25 +753,46 @@ class MainActivity : FlasherBase() {
         }
         root.addView(ctaFrame)
 
-        // Menu flash
-        val menuGroup = LinearLayout(this).apply {
+        // Menu: halaman 1 berisi tiga menu, halaman 2 berisi KIRIM FILE. Digeser dari kanan ke kiri
+        val halaman1 = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = lp()
         }
-        menuGroup.addView(sectionLabel(tr("Menu", "Menu")))
-        menuGroup.addView(homeRow(
+        halaman1.addView(sectionLabel(tr("Menu", "Menu")))
+        halaman1.addView(homeRow(
             R.drawable.ic_home_disc, "FLASH FILE IMG",
             tr("Flash file img untuk semua tipe", "Flash img file for all types")
         ) { openScreen(FlashImgActivity::class.java) })
-        menuGroup.addView(homeRow(
+        halaman1.addView(homeRow(
             R.drawable.ic_home_robot, "FLASH FASTBOOT ROM",
             tr("Flash rom fastboot all rom", "Flash fastboot rom for all rom types")
         ) { openScreen(FlashRomActivity::class.java) })
         // ADB sideload: tidak perlu CEK FASTBOOT, layar itu memeriksa perangkat ADB sendiri
-        menuGroup.addView(homeRow(
+        halaman1.addView(homeRow(
             R.drawable.ic_home_tray, "ADB SIDELOAD",
             tr("Kirim file zip dari recovery melalui adb", "Send a .zip file from recovery over adb")
         ) { startActivity(Intent(this, AdbSideloadActivity::class.java)) })
+
+        val halaman2 = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = lp()
+        }
+        halaman2.addView(sectionLabel(tr("Menu", "Menu")))
+        halaman2.addView(homeRow(
+            R.drawable.ic_home_plane, "KIRIM FILE",
+            tr("Kirim file ke hp lain lewat OTG", "Send files to another phone via OTG")
+        ) { startActivity(Intent(this, KirimFileActivity::class.java)) })
+
+        val pager = MenuPager(this, listOf(halaman1, halaman2))
+        val menuGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = lp()
+            addView(pager, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            addView(pageDots(pager))
+        }
         root.addView(menuGroup)
 
         // Pengingat di bawah menu, hilang setelah perangkat dicek
@@ -812,6 +867,157 @@ class MainActivity : FlasherBase() {
             background = homeBackground()
             addView(root)
         })
+    }
+}
+
+/**
+ * Menu yang bisa digeser dari kanan ke kiri. Tiap halaman berjajar mendatar. Jika geser lebih dari seperempat
+ * lebar atau cukup cepat, halaman berpindah. Jika tidak, halaman kembali. Gerak vertikal tetap milik ScrollView.
+ */
+private class MenuPager(context: Context, private val halaman: List<View>) : ViewGroup(context) {
+
+    /** Dipanggil saat halaman yang terlihat berganti, dengan nomor halaman (mulai dari 0). */
+    var onHalamanBerubah: ((Int) -> Unit)? = null
+
+    val jumlahHalaman: Int get() = halaman.size
+
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var aktif = 0
+
+    /** Posisi geser dalam px: 0 untuk halaman pertama, minus lebar untuk halaman kedua. */
+    private var geser = 0f
+    private var lebar = 0
+    private var mulaiX = 0f
+    private var mulaiY = 0f
+    private var geserAwal = 0f
+    private var sedangGeser = false
+    private var animasi: ValueAnimator? = null
+    private var kecepatan: VelocityTracker? = null
+
+    init {
+        // Halaman yang belum masuk layar tetap digambar, lalu dipotong oleh layar di luar menu
+        clipChildren = false
+        halaman.forEach { addView(it) }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        lebar = View.MeasureSpec.getSize(widthMeasureSpec)
+        var tinggi = 0
+        for (i in 0 until childCount) {
+            val anak = getChildAt(i)
+            anak.measure(
+                View.MeasureSpec.makeMeasureSpec(lebar, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            tinggi = maxOf(tinggi, anak.measuredHeight)
+        }
+        setMeasuredDimension(lebar, tinggi)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        for (i in 0 until childCount) {
+            val anak = getChildAt(i)
+            anak.layout(0, 0, lebar, anak.measuredHeight)
+        }
+        aturPosisi()
+    }
+
+    /** Menempatkan tiap halaman sesuai posisi geser sekarang. */
+    private fun aturPosisi() {
+        for (i in 0 until childCount) {
+            getChildAt(i).translationX = i * lebar + geser
+        }
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                mulaiX = ev.x
+                mulaiY = ev.y
+                sedangGeser = false
+                kecepatan?.recycle()
+                kecepatan = VelocityTracker.obtain()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (cekMulaiGeser(ev)) {
+                    mulaiGeser(ev.x)
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        kecepatan?.addMovement(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                mulaiX = ev.x
+                mulaiY = ev.y
+                sedangGeser = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!sedangGeser && cekMulaiGeser(ev)) mulaiGeser(ev.x)
+                if (sedangGeser) {
+                    geser = (geserAwal + ev.x - mulaiX).coerceIn(-lebar.toFloat(), 0f)
+                    aturPosisi()
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (sedangGeser) {
+                    kecepatan?.computeCurrentVelocity(1000)
+                    val vx = kecepatan?.xVelocity ?: 0f
+                    val dx = ev.x - mulaiX
+                    val tujuan = when {
+                        dx < -lebar / 4f || vx < -800f -> 1
+                        dx > lebar / 4f || vx > 800f -> 0
+                        else -> aktif
+                    }
+                    pindahKe(tujuan)
+                }
+                sedangGeser = false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (sedangGeser) pindahKe(aktif)
+                sedangGeser = false
+            }
+        }
+        return true
+    }
+
+    /** Jari dianggap menggeser mendatar jika sudah lewat batas sentuh dan geraknya lebih mendatar daripada tegak. */
+    private fun cekMulaiGeser(ev: MotionEvent): Boolean {
+        val dx = ev.x - mulaiX
+        val dy = ev.y - mulaiY
+        return Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy)
+    }
+
+    /** Geser dimulai dari posisi [x]: animasi yang masih jalan dihentikan, lalu halaman mengikuti jari. */
+    private fun mulaiGeser(x: Float) {
+        sedangGeser = true
+        animasi?.cancel()
+        geserAwal = geser
+        mulaiX = x
+        parent?.requestDisallowInterceptTouchEvent(true)
+    }
+
+    /** Berpindah ke halaman [tujuan] dengan animasi singkat. Nomor halaman aktif langsung diganti. */
+    private fun pindahKe(tujuan: Int) {
+        val akhir = if (tujuan == 0) 0f else -lebar.toFloat()
+        animasi?.cancel()
+        animasi = ValueAnimator.ofFloat(geser, akhir).apply {
+            duration = 220L
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { anim ->
+                geser = anim.animatedValue as Float
+                aturPosisi()
+            }
+            start()
+        }
+        if (tujuan != aktif) {
+            aktif = tujuan
+            onHalamanBerubah?.invoke(tujuan)
+        }
     }
 }
 

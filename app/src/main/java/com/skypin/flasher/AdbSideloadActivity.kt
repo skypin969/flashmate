@@ -935,7 +935,7 @@ class AdbSideloadActivity : FlasherBase() {
 }
 
 /** Warna layar ADB SIDELOAD. Salinan dari warna FLASH FILE IMG, nilainya sama. */
-private object AdbColor {
+internal object AdbColor {
     val ORANGE: Int = Color.parseColor("#FF6900")
     val PEACH: Int = Color.parseColor("#FFB36B")
     val PEACH_SOFT: Int = Color.parseColor("#40FFB36B")
@@ -967,7 +967,7 @@ private object AdbColor {
  * Kotaknya 10 x 12 dp dengan gambar di tengah: tinggi tinta 11,5 dp (sama dengan tinggi huruf), garis 1,0 dp,
  * dan naik 0,75 dp supaya sejajar dengan huruf.
  */
-private class AdbBoltView(context: Context, private val ink: Int) : View(context) {
+internal class AdbBoltView(context: Context, private val ink: Int) : View(context) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -998,7 +998,7 @@ private class AdbBoltView(context: Context, private val ink: Int) : View(context
 }
 
 /** Nama tombol di teks langkah: tulisan 800 berwarna peach, seperti di mockup. */
-private class AdbNameSpan : MetricAffectingSpan() {
+internal class AdbNameSpan : MetricAffectingSpan() {
     override fun updateDrawState(tp: TextPaint) {
         paintName(tp)
     }
@@ -1017,7 +1017,7 @@ private class AdbNameSpan : MetricAffectingSpan() {
  * Cahaya yang berjalan mengelilingi garis tepi kartu. Salinan dari FlashBeamDrawable di FLASH FILE IMG.
  * Cahaya bergerak dengan jarak yang sama di setiap titik garis, jadi kecepatannya tetap di lengkungan dan di sisi lurus.
  */
-private class AdbBeamDrawable(
+internal class AdbBeamDrawable(
     private val radius: Float,
     private val lineWidth: Float,
     private val glowWidth: Float,

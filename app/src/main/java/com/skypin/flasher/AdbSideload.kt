@@ -4,11 +4,19 @@ import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
+import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** Gagal di protokol ADB atau saat transfer sideload. */
 class AdbException(msg: String) : RuntimeException(msg)
+
+/** Alasan pengiriman file ke hp penerima gagal. Menentukan pesan yang ditampilkan ke user. */
+enum class AlasanGagal { PUTUS, BELUM_DIIZINKAN, RUANG_PENUH, GAGAL }
+
+/** Pengiriman satu file gagal. [alasan] dipakai untuk memilih pesan yang ditampilkan. */
+class AdbPushException(val alasan: AlasanGagal, pesan: String) : RuntimeException(pesan)
 
 // Kode perintah pesan ADB (teks ASCII dibaca sebagai little-endian)
 private const val ADB_CNXN = 0x4e584e43
@@ -31,6 +39,17 @@ private const val SIDE_WAIT_TIMEOUT = 30 * 60 * 1000
 private val ADB_HOST_BANNER = "host::\u0000".toByteArray(Charsets.US_ASCII)
 private val ADB_NO_DATA = ByteArray(0)
 
+/** Jenis otorisasi ADB (arg0 pada pesan AUTH): tantangan, tanda, dan kunci publik. */
+private const val AUTH_TOKEN = 1
+private const val AUTH_SIGNATURE = 2
+private const val AUTH_RSAPUBLICKEY = 3
+
+/** Jeda cek ulang saat menunggu popup "Izinkan debugging USB" disetujui di hp penerima. */
+private const val AUTH_POLL_MS = 1000
+
+/** Ukuran data satu paket DATA pada layanan sync, sama dengan adb (64 KB). */
+private const val SYNC_DATA_MAX = 64 * 1024
+
 /**
  * Protokol ADB sideload di atas USB bulk. Satu objek = satu sesi koneksi.
  * Pesan ADB: header 24 byte (perintah, arg0, arg1, panjang, checksum, magic) lalu data.
@@ -47,6 +66,12 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
     private val queue = java.util.ArrayDeque<Msg>()
     private var peerMaxData = 4096
     private var connected = false
+
+    /** Id stream sync yang dipakai berikutnya. Tiap file membuka stream baru. */
+    private var syncId = 0
+
+    /** Diisi true saat perangkat membalas "OKAY" untuk satu file. */
+    private var syncSelesai = false
 
     /** Codename perangkat dari pesan koneksi. Kosong jika pesan tidak memuatnya. */
     var codename = ""
@@ -157,6 +182,207 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
                 else -> Unit
             }
         }
+    }
+
+    /**
+     * Jabat tangan ADB dengan kunci Flashmate, dipakai KIRIM FILE. Jika hp penerima belum mengenal kunci ini,
+     * hp itu menampilkan popup "Izinkan debugging USB" dan menunggu disetujui, paling lama [tungguMs] ms.
+     * Mengembalikan true jika tersambung, false jika waktu habis. Fungsi [connect] tidak diubah.
+     */
+    fun connectAuth(kunci: AdbKey, tungguMs: Int): Boolean {
+        queue.clear()
+        writeMsg(ADB_CNXN, ADB_VERSION, ADB_HOST_MAX, ADB_HOST_BANNER, 0, ADB_HOST_BANNER.size)
+        val batas = System.currentTimeMillis() + tungguMs
+        var tantangan = 0
+        while (true) {
+            val sisa = batas - System.currentTimeMillis()
+            if (sisa <= 0L) return false
+            val m = bacaAtauNull(minOf(sisa, AUTH_POLL_MS.toLong()).toInt()) ?: continue
+            if (m.cmd == ADB_CNXN) {
+                peerMaxData = if (m.arg1 > 0) m.arg1 else 4096
+                codename = codenameFrom(String(m.data, Charsets.US_ASCII))
+                connected = true
+                return true
+            }
+            if (m.cmd == ADB_AUTH && m.arg0 == AUTH_TOKEN) {
+                // Tantangan pertama dijawab dengan tanda. Jika ditolak, perangkat meminta lagi, lalu kunci publik dikirim.
+                if (tantangan == 0) {
+                    val tanda = kunci.tanda(m.data)
+                    writeMsg(ADB_AUTH, AUTH_SIGNATURE, 0, tanda, 0, tanda.size)
+                } else {
+                    val publik = kunci.kunciPublik()
+                    writeMsg(ADB_AUTH, AUTH_RSAPUBLICKEY, 0, publik, 0, publik.size)
+                }
+                tantangan++
+            }
+        }
+    }
+
+    /**
+     * Mengirim satu file ke [tujuan] di hp penerima lewat layanan sync, sama seperti adb push -Z.
+     * [mode] izin file (33188 = 0644), [mtime] waktu ubah dalam detik, [isi] isi file.
+     * [onProgress] dipanggil dengan jumlah byte yang sudah terkirim. Kegagalan dilaporkan lewat [AdbPushException].
+     */
+    fun pushFile(tujuan: String, mode: Int, mtime: Long, isi: InputStream, onProgress: (Long) -> Unit) {
+        val localId = ++syncId
+        val spec = "$tujuan,$mode".toByteArray(Charsets.UTF_8)
+        if (spec.size > SYNC_DATA_MAX) {
+            throw AdbPushException(AlasanGagal.GAGAL, tr("Nama file terlalu panjang.", "The file name is too long."))
+        }
+        syncSelesai = false
+        var remoteId = 0
+        try {
+            remoteId = syncOpen(localId)
+            val buf = ByteArray(8 + SYNC_DATA_MAX)
+            // Permintaan SEND: "SEND", panjang, lalu "tujuan,mode"
+            syncHeader(buf, "SEND", spec.size)
+            spec.copyInto(buf, 8)
+            syncKirim(localId, remoteId, buf, 8 + spec.size)
+            // Isi file dikirim per paket DATA, lalu DONE membawa waktu ubah
+            var terkirim = 0L
+            while (true) {
+                val n = bacaPenuh(isi, buf, 8, SYNC_DATA_MAX)
+                if (n == 0) break
+                syncHeader(buf, "DATA", n)
+                syncKirim(localId, remoteId, buf, 8 + n)
+                terkirim += n
+                onProgress(terkirim)
+            }
+            syncHeader(buf, "DONE", mtime.toInt())
+            syncKirim(localId, remoteId, buf, 8)
+            syncTungguJawaban(localId, remoteId)
+        } catch (e: AdbException) {
+            throw AdbPushException(AlasanGagal.PUTUS, e.message ?: "")
+        } catch (e: IOException) {
+            throw AdbPushException(AlasanGagal.GAGAL, e.message ?: "")
+        } finally {
+            if (remoteId != 0) runCatching { writeMsg(ADB_CLSE, localId, remoteId) }
+        }
+    }
+
+    /** Membuka layanan "sync:". Mengembalikan id perangkat untuk pesan berikutnya. */
+    private fun syncOpen(localId: Int): Int {
+        val svc = "sync:\u0000".toByteArray(Charsets.US_ASCII)
+        writeMsg(ADB_OPEN, localId, 0, svc, 0, svc.size)
+        while (true) {
+            val m = syncBaca(localId)
+            if (m.cmd == ADB_OKAY) return m.arg0
+            if (m.cmd == ADB_CLSE) {
+                throw AdbPushException(
+                    AlasanGagal.GAGAL,
+                    tr("Layanan sync ditolak perangkat.", "The sync service was refused by the device.")
+                )
+            }
+        }
+    }
+
+    /** Mengirim [len] byte dari [data] sebagai pesan WRTE. Tiap potongan menunggu OKAY sebelum lanjut. */
+    private fun syncKirim(localId: Int, remoteId: Int, data: ByteArray, len: Int) {
+        val potongan = minOf(peerMaxData, ADB_MAX_WRITE)
+        var off = 0
+        while (off < len) {
+            val n = minOf(potongan, len - off)
+            writeMsg(ADB_WRTE, localId, remoteId, data, off, n)
+            syncTungguOkay(localId, remoteId)
+            off += n
+        }
+    }
+
+    /** Menunggu OKAY untuk pesan WRTE kita. Jika perangkat lebih dulu mengirim FAIL, langsung dilaporkan. */
+    private fun syncTungguOkay(localId: Int, remoteId: Int) {
+        while (true) {
+            val m = syncBaca(localId)
+            if (m.cmd == ADB_OKAY) return
+            if (m.cmd == ADB_WRTE) {
+                writeMsg(ADB_OKAY, localId, remoteId)
+                syncCekBalasan(m.data)
+            } else if (m.cmd == ADB_CLSE) {
+                throw AdbPushException(
+                    AlasanGagal.GAGAL,
+                    tr("Layanan sync ditutup perangkat.", "The device closed the sync service.")
+                )
+            }
+        }
+    }
+
+    /** Menunggu balasan akhir setelah DONE. "OKAY" berarti file tersimpan, "FAIL" berarti gagal. */
+    private fun syncTungguJawaban(localId: Int, remoteId: Int) {
+        while (!syncSelesai) {
+            val m = syncBaca(localId)
+            if (m.cmd == ADB_WRTE) {
+                writeMsg(ADB_OKAY, localId, remoteId)
+                syncCekBalasan(m.data)
+            } else if (m.cmd == ADB_CLSE) {
+                throw AdbPushException(
+                    AlasanGagal.GAGAL,
+                    tr("Perangkat menutup layanan sync sebelum selesai.",
+                        "The device closed the sync service before it finished.")
+                )
+            }
+        }
+    }
+
+    /** Membaca balasan sync. "OKAY" menandai sukses, "FAIL" dilempar sebagai [AdbPushException], data lain diabaikan. */
+    private fun syncCekBalasan(data: ByteArray) {
+        if (data.size < 4) return
+        val kode = String(data, 0, 4, Charsets.US_ASCII)
+        if (kode == "OKAY") {
+            syncSelesai = true
+            return
+        }
+        if (kode != "FAIL") return
+        val pesan = if (data.size >= 8) {
+            val panjang = ByteBuffer.wrap(data, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+            String(data, 8, panjang.coerceIn(0, data.size - 8), Charsets.UTF_8)
+        } else {
+            ""
+        }
+        val huruf = pesan.lowercase()
+        val alasan = if (huruf.contains("no space") || huruf.contains("not enough")) {
+            AlasanGagal.RUANG_PENUH
+        } else {
+            AlasanGagal.GAGAL
+        }
+        throw AdbPushException(alasan, pesan)
+    }
+
+    /** Pesan berikutnya yang ditujukan ke [localId]. Pesan sisa dari stream sebelumnya dibuang. */
+    private fun syncBaca(localId: Int): Msg {
+        while (true) {
+            val m = readWire(DATA_TIMEOUT)
+            if (m.cmd == ADB_AUTH) {
+                throw AdbPushException(
+                    AlasanGagal.BELUM_DIIZINKAN,
+                    tr("Perangkat meminta otorisasi ADB lagi.", "The device asked for ADB authorization again.")
+                )
+            }
+            if (m.arg1 == localId) return m
+        }
+    }
+
+    /** Membaca satu pesan, atau null jika waktu tunggu habis. */
+    private fun bacaAtauNull(timeout: Int): Msg? =
+        try {
+            readWire(timeout)
+        } catch (e: AdbException) {
+            null
+        }
+
+    /** Mengisi 8 byte pertama [dst]: id sync 4 huruf ASCII, lalu nilai 32-bit little-endian. */
+    private fun syncHeader(dst: ByteArray, id: String, nilai: Int) {
+        id.toByteArray(Charsets.US_ASCII).copyInto(dst, 0)
+        ByteBuffer.wrap(dst, 4, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(nilai)
+    }
+
+    /** Membaca sampai [len] byte, atau sampai akhir file. Mengembalikan jumlah byte yang terbaca. */
+    private fun bacaPenuh(isi: InputStream, dst: ByteArray, off: Int, len: Int): Int {
+        var total = 0
+        while (total < len) {
+            val n = isi.read(dst, off + total, len - total)
+            if (n < 0) break
+            total += n
+        }
+        return total
     }
 
     /** Mengambil codename dari teks pesan koneksi, misalnya "device::ro.product.device=malachite;...". */
