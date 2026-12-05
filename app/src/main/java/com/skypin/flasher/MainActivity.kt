@@ -201,12 +201,8 @@ class MainActivity : FlasherBase() {
         }
     }
 
-    override val autoCheckOnAttach: Boolean get() = true
-
-    /** Colokan fastboot baru diberi izin: langsung CEK FASTBOOT tanpa perlu menekan tombol. */
-    override fun onFastbootAttached() {
-        onCheckTarget()
-    }
+    /** Popup izin USB tidak muncul saat kabel OTG tersambung. Popup muncul setelah CEK FASTBOOT ditekan, lalu CEK jalan sendiri setelah Oke. */
+    override val autoCheckOnAttach: Boolean get() = false
 
     /** Menu bisa dibuka tanpa CEK FASTBOOT. Tombol flash di halaman itu yang mewajibkan perangkat sudah dicek. */
     private fun openScreen(target: Class<*>) {
@@ -797,7 +793,7 @@ class MainActivity : FlasherBase() {
 
         // Pengingat di bawah menu, hilang setelah perangkat dicek
         lockNote = textLine(
-            tr("Tekan CEK FASTBOOT dulu sebelum flash.", "Press CHECK FASTBOOT before flashing."),
+            tr("Tombol CEK FASTBOOT untuk\nFLASH FILE IMG & FLASH FASTBOOT ROM", "CHECK FASTBOOT button for\nFLASH FILE IMG & FLASH FASTBOOT ROM"),
             12f,
             color = Color.WHITE
         ).apply {
