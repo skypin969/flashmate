@@ -66,6 +66,8 @@ class KirimFileActivity : FlasherBase() {
 
     /** true setelah CEK PERANGKAT ADB berhasil. Menjadi false jika hp penerima tidak terdeteksi lagi. */
     @Volatile private var siap = false
+    /** Baris PILIH FILE di kartu awal. Dibuat redup sampai CEK PERANGKAT ADB berhasil, tapi tetap bisa ditekan. */
+    private var pilihBaris: View? = null
 
     @Volatile private var tahap = Tahap.AWAL
 
@@ -121,7 +123,7 @@ class KirimFileActivity : FlasherBase() {
         refreshDevice()
         // Dua pesan awal di log, sama seperti di mockup layar awal
         log(tr("Tekan CEK PERANGKAT ADB dulu.", "Press CHECK ADB DEVICE first."))
-        log(tr("Pilih file dulu.", "Pick a file first."))
+        log(tr("Lalu pilih file.", "Then pick file."))
     }
 
     override fun onResume() {
@@ -167,7 +169,7 @@ class KirimFileActivity : FlasherBase() {
         titleBlock.addView(deviceLine)
         content.addView(titleBlock)
 
-        // Kartu langkah: judul "Langkah di hp penerima", lalu lima langkah
+        // Kartu langkah: judul "Langkah 1, 2, dan 3 untuk hp penerima", lalu enam langkah
         val guideCard = adbCard()
         val guideHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -179,7 +181,7 @@ class KirimFileActivity : FlasherBase() {
             LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
         )
         guideHead.addView(
-            textLine(tr("Langkah di hp penerima", "Steps on the receiving phone"), 13f, color = AdbColor.PEACH).apply {
+            textLine(tr("Langkah 1, 2, dan 3 untuk hp penerima", "Steps 1, 2, and 3 for the receiving phone"), 13f, color = AdbColor.PEACH).apply {
                 typeface = Fonts.semibold
             }
         )
@@ -243,7 +245,7 @@ class KirimFileActivity : FlasherBase() {
         setContentView(root)
     }
 
-    /** Isi kartu langkah: lima langkah. Nama tombol di langkah 4 dan 5 ditulis tebal berwarna peach. */
+    /** Isi kartu langkah: enam langkah. Nama tombol di langkah 4, 5, dan 6 ditulis tebal berwarna peach. */
     private fun renderGuide() {
         guideSteps.removeAllViews()
         val steps = guideLines()
@@ -258,9 +260,10 @@ class KirimFileActivity : FlasherBase() {
         }
     }
 
-    /** Teks kelima langkah. Nomor langkah ada di lingkaran, jadi tidak ditulis di teks. */
+    /** Teks keenam langkah. Nomor langkah ada di lingkaran, jadi tidak ditulis di teks. */
     private fun guideLines(): List<CharSequence> {
         val cek = tr("CEK PERANGKAT ADB", "CHECK ADB DEVICE")
+        val pilih = tr("PILIH FILE", "PICK FILE")
         return listOf(
             stepText(tr("Aktifkan USB debugging (Opsi pengembang)", "Turn on USB debugging (Developer options)")),
             stepText(
@@ -280,6 +283,10 @@ class KirimFileActivity : FlasherBase() {
                 tr("Setelah $cek berhasil, jangan cabut kabel OTG.",
                     "After $cek succeeds, do not unplug the OTG cable."),
                 cek
+            ),
+            stepText(
+                tr("Lalu $pilih yang ingin anda kirim.", "Then $pilih that you want to send."),
+                pilih
             )
         )
     }
@@ -388,6 +395,9 @@ class KirimFileActivity : FlasherBase() {
             isFocusable = true
             setOnClickListener { pilihFile() }
         }
+        pilihBaris = baris
+        // Redup sampai CEK PERANGKAT ADB berhasil, tapi tetap bisa ditekan
+        baris.alpha = if (siap) 1f else 0.5f
         val kotakIkon = FrameLayout(this).apply {
             background = adbOrangeTile(14)
             addView(
@@ -728,6 +738,7 @@ class KirimFileActivity : FlasherBase() {
     private fun refreshDevice() {
         val nama = adbDeviceName()
         if (nama == null) siap = false
+        pilihBaris?.alpha = if (siap) 1f else 0.5f
         deviceLine.text = when {
             nama == null -> tr("Belum ada perangkat penerima", "No receiving device yet")
             nama.isBlank() -> tr("perangkat", "device")
