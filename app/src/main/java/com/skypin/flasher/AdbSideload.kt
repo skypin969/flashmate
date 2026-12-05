@@ -51,6 +51,16 @@ private const val AUTH_POLL_MS = 1000
 private const val SYNC_DATA_MAX = 64 * 1024
 
 /**
+ * Versi dan batas paket yang diumumkan saat KIRIM FILE, sama seperti adb modern (0x01000001 dan 1 MB).
+ * Hanya dipakai di connectAuth. ADB SIDELOAD tetap memakai ADB_VERSION dan ADB_HOST_MAX.
+ */
+private const val ADB_VERSION_KIRIM = 0x01000001
+private const val ADB_HOST_MAX_KIRIM = 1024 * 1024
+
+/** Ukuran WRTE terbesar saat KIRIM FILE. Satu paket DATA (header 8 byte + 64 KB) dikirim dalam satu kali tunggu. */
+private const val SYNC_PAKET_MAX = 8 + SYNC_DATA_MAX
+
+/**
  * Protokol ADB sideload di atas USB bulk. Satu objek = satu sesi koneksi.
  * Pesan ADB: header 24 byte (perintah, arg0, arg1, panjang, checksum, magic) lalu data.
  * Recovery meminta blok dengan nomor 8 digit, Flashmate mengirim isi blok itu,
@@ -191,7 +201,7 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
      */
     fun connectAuth(kunci: AdbKey, tungguMs: Int): Boolean {
         queue.clear()
-        writeMsg(ADB_CNXN, ADB_VERSION, ADB_HOST_MAX, ADB_HOST_BANNER, 0, ADB_HOST_BANNER.size)
+        writeMsg(ADB_CNXN, ADB_VERSION_KIRIM, ADB_HOST_MAX_KIRIM, ADB_HOST_BANNER, 0, ADB_HOST_BANNER.size)
         val batas = System.currentTimeMillis() + tungguMs
         var tantangan = 0
         while (true) {
@@ -278,7 +288,7 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
 
     /** Mengirim [len] byte dari [data] sebagai pesan WRTE. Tiap potongan menunggu OKAY sebelum lanjut. */
     private fun syncKirim(localId: Int, remoteId: Int, data: ByteArray, len: Int) {
-        val potongan = minOf(peerMaxData, ADB_MAX_WRITE)
+        val potongan = minOf(peerMaxData, SYNC_PAKET_MAX)
         var off = 0
         while (off < len) {
             val n = minOf(potongan, len - off)
