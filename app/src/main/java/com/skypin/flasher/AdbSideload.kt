@@ -5,10 +5,12 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbRequest
+import android.os.Build
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.TimeoutException
 
 /** Gagal di protokol ADB atau saat transfer sideload. */
 class AdbException(msg: String) : RuntimeException(msg)
@@ -67,6 +69,9 @@ private const val KIRIM_POTONGAN = 16 * 1024
  */
 private const val KIRIM_ANTRE = 64
 
+/** Batas tunggu balasan USB saat KIRIM FILE, sama dengan DATA_TIMEOUT (60 detik). Lewat dari ini, pengiriman dianggap gagal. */
+private const val KIRIM_BATAS_USB_MS = 60_000L
+
 /**
  * Protokol ADB sideload di atas USB bulk. Satu objek = satu sesi koneksi.
  * Pesan ADB: header 24 byte (perintah, arg0, arg1, panjang, checksum, magic) lalu data.
@@ -87,12 +92,20 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
         private val penyangga = Array(KIRIM_ANTRE) { ByteBuffer.allocateDirect(KIRIM_POTONGAN) }
         private val cadangan = ByteArray(KIRIM_POTONGAN)
 
-        /** False jika UsbRequest tidak bisa dipakai di perangkat ini. Lalu KIRIM FILE kembali ke bulkTransfer. */
-        private val siap: Boolean = permintaan.all { it.initialize(conn, ep) }
+        /**
+         * False jika UsbRequest tidak bisa dipakai di perangkat ini. Lalu KIRIM FILE kembali ke bulkTransfer.
+         * requestWait dengan batas tunggu baru ada sejak Android 8.0 (API 26). Di versi lebih lama, bulkTransfer dipakai
+         * karena jalur itu juga punya batas tunggu.
+         */
+        private val siap: Boolean =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && permintaan.all { it.initialize(conn, ep) }
 
         /** Slot yang tidak sedang dipakai USB, dan slot yang sedang antre urut kirim. */
         private val bebas = mutableListOf<Int>().apply { if (siap) addAll(permintaan.indices) }
         private val berjalan = mutableListOf<Int>()
+
+        /** Diisi true setelah perangkat tidak merespons. Pengiriman berikutnya langsung gagal tanpa menunggu lagi. */
+        private var rusak = false
 
         /** Mengantrikan [len] byte dari [src] mulai [off]. Kembali setelah semua byte masuk antrean, hanya menunggu jika slot penuh. */
         fun kirim(src: ByteArray, off: Int, len: Int) {
@@ -100,6 +113,7 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
                 kirimLama(src, off, len)
                 return
             }
+            if (rusak) throw AdbPushException(AlasanGagal.PUTUS, pesanPutus())
             var sudah = 0
             while (sudah < len) {
                 if (bebas.isEmpty()) tungguSatu()
@@ -121,26 +135,55 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
             }
         }
 
-        /** Menunggu semua potongan yang masih antre, lalu menutup UsbRequest. Aman dipanggil walau pengiriman sudah gagal. */
+        /**
+         * Menunggu semua potongan yang masih antre, lalu menutup UsbRequest. Aman dipanggil walau pengiriman sudah gagal.
+         * Jika perangkat sudah tidak merespons, tidak menunggu lagi: potongan yang masih antre hanya dibatalkan.
+         */
         fun tutup() {
-            runCatching { while (berjalan.isNotEmpty()) tungguSatu() }
+            if (!rusak) runCatching { while (berjalan.isNotEmpty()) tungguSatu() }
             for (s in berjalan) runCatching { permintaan[s].cancel() }
+            // Potongan yang dibatalkan dibaca balik sebentar, supaya tidak ada yang masih tercatat di USB saat ditutup
+            repeat(3) {
+                if (berjalan.isNotEmpty()) runCatching { tungguBatal() }
+            }
             for (r in permintaan) runCatching { r.close() }
         }
 
-        /** Menunggu satu potongan selesai, lalu mengembalikan slotnya ke daftar bebas. */
+        /**
+         * Menunggu satu potongan selesai, lalu mengembalikan slotnya ke daftar bebas.
+         * Jika tidak ada balasan dalam [KIRIM_BATAS_USB_MS], perangkat dianggap tidak merespons dan pengiriman dihentikan.
+         */
         private fun tungguSatu() {
-            val hasil = conn.requestWait()
-                ?: throw AdbPushException(
-                    AlasanGagal.PUTUS,
-                    tr("USB putus saat mengirim ke perangkat.", "USB disconnected while sending to the device.")
-                )
+            if (rusak) throw AdbPushException(AlasanGagal.PUTUS, pesanPutus())
+            val hasil = bacaUsb(KIRIM_BATAS_USB_MS)
+            if (hasil == null) {
+                rusak = true
+                throw AdbPushException(AlasanGagal.PUTUS, pesanPutus())
+            }
             val s = permintaan.indexOfFirst { it === hasil }
             if (s < 0 || !berjalan.remove(s)) {
                 throw AdbPushException(AlasanGagal.GAGAL, tr("Balasan USB tidak dikenal.", "Unknown USB reply."))
             }
             bebas.add(s)
         }
+
+        /** Membaca satu balasan USB dengan batas [batasMs]. Mengembalikan null jika waktu habis atau terjadi error. */
+        private fun bacaUsb(batasMs: Long): UsbRequest? =
+            try {
+                conn.requestWait(batasMs)
+            } catch (e: TimeoutException) {
+                null
+            }
+
+        /** Membaca balik potongan yang sudah dibatalkan, paling lama 1 detik. */
+        private fun tungguBatal() {
+            val hasil = bacaUsb(1000L) ?: return
+            val s = permintaan.indexOfFirst { it === hasil }
+            if (s >= 0) berjalan.remove(s)
+        }
+
+        private fun pesanPutus(): String =
+            tr("USB putus atau hp penerima tidak merespons.", "USB disconnected or the receiving phone is not responding.")
 
         /** Jalur cadangan: bulkTransfer per potongan 16 KB, sama seperti cara lama. */
         private fun kirimLama(src: ByteArray, off: Int, len: Int) {
