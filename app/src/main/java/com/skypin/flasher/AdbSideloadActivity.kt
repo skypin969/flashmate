@@ -525,7 +525,7 @@ class AdbSideloadActivity : FlasherBase() {
                         ?: throw AdbException(tr("Gagal membuka file zip.", "Failed to open the zip file."))
                     pfd.use { fd ->
                         val ch = FileInputStream(fd.fileDescriptor).channel
-                        adb.sideload(size, { off, dst, len -> readAt(ch, off, dst, len) }) { sentBytes ->
+                        adb.sideloadCepat(size, { off, dst, len -> readAt(ch, off, dst, len) }) { sentBytes ->
                             // Tanpa persen. Setelah blok terakhir terkirim, tampilkan tahap menunggu Poco
                             if (sentBytes >= size && !waitShown) {
                                 waitShown = true

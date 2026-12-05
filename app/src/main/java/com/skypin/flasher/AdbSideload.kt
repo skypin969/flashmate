@@ -10,6 +10,10 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeoutException
 
 /** Gagal di protokol ADB atau saat transfer sideload. */
@@ -20,6 +24,9 @@ enum class AlasanGagal { PUTUS, BELUM_DIIZINKAN, RUANG_PENUH, GAGAL }
 
 /** Pengiriman satu file gagal. [alasan] dipakai untuk memilih pesan yang ditampilkan. */
 class AdbPushException(val alasan: AlasanGagal, pesan: String) : RuntimeException(pesan)
+
+/** Hitungan satu sesi sideload jalur cepat. Hanya tersimpan di [AdbSideload.statistik], belum ditampilkan di layar. */
+class StatistikSideload(val ukuranBlok: Int, val totalKirim: Long, val jumlahMinta: Int, val mintaUlang: Int)
 
 // Kode perintah pesan ADB (teks ASCII dibaca sebagai little-endian)
 private const val ADB_CNXN = 0x4e584e43
@@ -39,6 +46,15 @@ private const val SIDE_BLOCK = 64 * 1024
 
 /** Batas tunggu pesan dari perangkat selama sideload. Setelah blok terakhir, Poco memverifikasi zip dulu dan bisa diam beberapa menit. */
 private const val SIDE_WAIT_TIMEOUT = 30 * 60 * 1000
+
+/**
+ * Ukuran blok jalur sideload cepat, 1 MB. Hanya dipakai [AdbSideload.sideloadCepat]. Blok lebih besar berarti
+ * lebih sedikit permintaan bolak-balik untuk tiap MB. Kalau hp penerima menolak ukuran ini, turunkan ke 256 KB.
+ */
+private const val SIDE_BLOK_CEPAT = 1024 * 1024
+
+/** Potongan per pesan WRTE pada jalur cepat, 256 KB. Tetap dibatasi oleh batas data yang diumumkan hp penerima. */
+private const val SIDE_POTONGAN_CEPAT = 256 * 1024
 private val ADB_HOST_BANNER = "host::\u0000".toByteArray(Charsets.US_ASCII)
 private val ADB_NO_DATA = ByteArray(0)
 
@@ -351,6 +367,152 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
             }
         }
     }
+
+    /** Hitungan sesi sideload jalur cepat terakhir. Null sebelum sesi pertama. */
+    var statistik: StatistikSideload? = null
+        private set
+
+    /**
+     * Jalur sideload yang lebih cepat. [sideload] tidak diubah dan tetap ada. Bedanya: blok [SIDE_BLOK_CEPAT]
+     * dan potongan [SIDE_POTONGAN_CEPAT] per pesan, serta blok berikutnya dibaca di latar belakang selagi blok
+     * sekarang dikirim. Protokolnya sama: recovery tetap meminta blok dengan nomor 8 digit.
+     * Catatan: sumber recovery versi lama menghitung blok terakhir dengan 32 bit, jadi file di atas 4 GB perlu diuji di hp penerima.
+     */
+    fun sideloadCepat(size: Long, readAt: (Long, ByteArray, Int) -> Int, onProgress: (Long) -> Unit) {
+        if (size <= 0L) {
+            throw AdbException(
+                tr("Ukuran zip tidak valid (file kosong).",
+                    "The zip size is not valid (empty file).")
+            )
+        }
+        if (!connected) connect()
+        val remoteId = bukaLayananCepat(size)
+        val pembaca = Executors.newSingleThreadExecutor()
+        var aktif = ByteArray(SIDE_BLOK_CEPAT)     // blok yang sedang dikirim
+        var cadangan = ByteArray(SIDE_BLOK_CEPAT)  // tujuan pembacaan blok berikutnya
+        var baca: Future<Int>? = null              // pembacaan blok berikutnya yang sedang berjalan
+        var bacaIndex = -1
+        var totalKirim = 0L
+        var jumlahMinta = 0
+        var mintaUlang = 0
+        var indexTertinggi = -1
+        try {
+            while (true) {
+                val m = readMsg(SIDE_WAIT_TIMEOUT)
+                when (m.cmd) {
+                    ADB_WRTE -> {
+                        // Setiap pesan dari perangkat harus dibalas OKAY
+                        writeMsg(ADB_OKAY, ADB_LOCAL_ID, remoteId)
+                        val text = String(m.data, Charsets.US_ASCII)
+                            .trim { it == '\u0000' || it == ' ' || it == '\n' || it == '\r' }
+                        if (text == "DONEDONE") {
+                            writeMsg(ADB_CLSE, ADB_LOCAL_ID, remoteId)
+                            return
+                        }
+                        if (text == "FAILFAIL") {
+                            throw AdbException(tr("Recovery membatalkan sideload.", "Recovery cancelled the sideload."))
+                        }
+                        val index = text.toIntOrNull()
+                            ?: throw AdbException(tr("Permintaan blok tidak dikenal: $text", "The unknown block request: $text"))
+                        val offset = index.toLong() * SIDE_BLOK_CEPAT
+                        if (index < 0 || offset >= size) {
+                            throw AdbException(
+                                tr("Perangkat meminta blok di luar ukuran file.",
+                                    "The device asked for a block past the end of the file.")
+                            )
+                        }
+                        val len = minOf(SIDE_BLOK_CEPAT.toLong(), size - offset).toInt()
+                        jumlahMinta++
+                        if (index <= indexTertinggi) {
+                            mintaUlang++
+                        } else {
+                            indexTertinggi = index
+                        }
+
+                        // Kalau blok ini sudah dibaca di latar belakang, pakai hasilnya. Kalau tidak, baca sekarang.
+                        val siap = baca
+                        if (siap != null && bacaIndex == index) {
+                            if (ambilBacaan(siap) != len) throw bacaGagal(index)
+                            baca = null
+                            val tukar = aktif
+                            aktif = cadangan
+                            cadangan = tukar
+                        } else {
+                            if (siap != null) ambilBacaan(siap)
+                            baca = null
+                            if (readAt(offset, aktif, len) != len) throw bacaGagal(index)
+                        }
+
+                        // Baca blok berikutnya di latar belakang selagi blok ini dikirim
+                        val offsetBerikut = offset + len
+                        if (offsetBerikut < size) {
+                            val lenBerikut = minOf(SIDE_BLOK_CEPAT.toLong(), size - offsetBerikut).toInt()
+                            val tujuan = cadangan
+                            bacaIndex = index + 1
+                            baca = pembaca.submit(Callable { readAt(offsetBerikut, tujuan, lenBerikut) })
+                        }
+                        kirimBlokCepat(remoteId, aktif, len)
+                        totalKirim += len
+                        onProgress(offsetBerikut)
+                    }
+                    ADB_CLSE -> throw AdbException(
+                        tr("Perangkat menutup koneksi sebelum transfer selesai.",
+                            "The device closed the connection before the transfer finished.")
+                    )
+                    ADB_AUTH -> throw AdbException(
+                        tr("Perangkat meminta otorisasi ADB. Sideload tidak bisa dilanjutkan.",
+                            "The device asked for ADB authorization. Sideload cannot continue.")
+                    )
+                    else -> Unit
+                }
+            }
+        } finally {
+            // Tunggu pembacaan yang masih berjalan selesai, supaya tidak ada yang membaca file setelah fungsi ini selesai
+            baca?.let { runCatching { it.get() } }
+            pembaca.shutdown()
+            statistik = StatistikSideload(SIDE_BLOK_CEPAT, totalKirim, jumlahMinta, mintaUlang)
+        }
+    }
+
+    /** Membuka layanan sideload-host dengan ukuran blok jalur cepat. Isinya sama dengan [openService], hanya ukuran bloknya berbeda. */
+    private fun bukaLayananCepat(size: Long): Int {
+        val svc = "sideload-host:$size:$SIDE_BLOK_CEPAT\u0000".toByteArray(Charsets.US_ASCII)
+        writeMsg(ADB_OPEN, ADB_LOCAL_ID, 0, svc, 0, svc.size)
+        while (true) {
+            val m = readWire(READ_TIMEOUT)
+            if (m.cmd == ADB_OKAY && m.arg1 == ADB_LOCAL_ID) return m.arg0
+            if (m.cmd == ADB_CLSE) {
+                throw AdbException(
+                    tr("Recovery menolak sideload. Pastikan hp target di recovery dan sudah memilih Apply from ADB.",
+                        "Recovery refused sideload. Make sure the target is in recovery and Apply from ADB is selected.")
+                )
+            }
+        }
+    }
+
+    /** Mengirim satu blok jalur cepat dalam potongan [SIDE_POTONGAN_CEPAT], tapi tidak melebihi batas data hp penerima. */
+    private fun kirimBlokCepat(remoteId: Int, data: ByteArray, len: Int) {
+        val potongan = minOf(peerMaxData, SIDE_POTONGAN_CEPAT)
+        var off = 0
+        while (off < len) {
+            val n = minOf(potongan, len - off)
+            writeMsg(ADB_WRTE, ADB_LOCAL_ID, remoteId, data, off, n)
+            waitOkay()
+            off += n
+        }
+    }
+
+    /** Mengambil hasil pembacaan di latar belakang. Error dari pembacaan dilempar lagi apa adanya. */
+    private fun ambilBacaan(f: Future<Int>): Int =
+        try {
+            f.get()
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+
+    private fun bacaGagal(index: Int) = AdbException(
+        tr("Gagal membaca zip pada blok $index.", "Failed to read the zip at block $index.")
+    )
 
     /**
      * Jabat tangan ADB dengan kunci Flashmate, dipakai KIRIM FILE. Jika hp penerima belum mengenal kunci ini,
