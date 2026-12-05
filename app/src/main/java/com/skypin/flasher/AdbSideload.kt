@@ -4,6 +4,7 @@ import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
+import android.hardware.usb.UsbRequest
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
@@ -57,8 +58,14 @@ private const val SYNC_DATA_MAX = 64 * 1024
 private const val ADB_VERSION_KIRIM = 0x01000001
 private const val ADB_HOST_MAX_KIRIM = 1024 * 1024
 
-/** Ukuran WRTE terbesar saat KIRIM FILE. Satu paket DATA (header 8 byte + 64 KB) dikirim dalam satu kali tunggu. */
-private const val SYNC_PAKET_MAX = 8 + SYNC_DATA_MAX
+/** Potongan USB saat KIRIM FILE, 16 KB seperti batas bulkTransfer. Hanya dipakai PengirimKirim. */
+private const val KIRIM_POTONGAN = 16 * 1024
+
+/**
+ * Jumlah potongan USB yang boleh antre sekaligus saat KIRIM FILE. 64 x 16 KB = 1 MB, sama dengan satu WRTE penuh,
+ * jadi USB tetap terisi selagi file berikutnya dibaca. Hanya dipakai PengirimKirim.
+ */
+private const val KIRIM_ANTRE = 64
 
 /**
  * Protokol ADB sideload di atas USB bulk. Satu objek = satu sesi koneksi.
@@ -69,6 +76,90 @@ private const val SYNC_PAKET_MAX = 8 + SYNC_DATA_MAX
 class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbInterface) {
 
     private class Msg(val cmd: Int, val arg0: Int, val arg1: Int, val data: ByteArray)
+
+    /**
+     * Pengirim USB khusus KIRIM FILE. Data dikirim lewat beberapa UsbRequest sekaligus, sedangkan bulkTransfer
+     * menunggu tiap potongan 16 KB selesai dulu sebelum mengirim yang berikutnya. ADB SIDELOAD tidak memakai kelas ini.
+     * Satu pengirim dibuat untuk satu pushFile dan wajib ditutup dengan [tutup].
+     */
+    private class PengirimKirim(private val conn: UsbDeviceConnection, private val ep: UsbEndpoint) {
+        private val permintaan = Array(KIRIM_ANTRE) { UsbRequest() }
+        private val penyangga = Array(KIRIM_ANTRE) { ByteBuffer.allocateDirect(KIRIM_POTONGAN) }
+        private val cadangan = ByteArray(KIRIM_POTONGAN)
+
+        /** False jika UsbRequest tidak bisa dipakai di perangkat ini. Lalu KIRIM FILE kembali ke bulkTransfer. */
+        private val siap: Boolean = permintaan.all { it.initialize(conn, ep) }
+
+        /** Slot yang tidak sedang dipakai USB, dan slot yang sedang antre urut kirim. */
+        private val bebas = mutableListOf<Int>().apply { if (siap) addAll(permintaan.indices) }
+        private val berjalan = mutableListOf<Int>()
+
+        /** Mengantrikan [len] byte dari [src] mulai [off]. Kembali setelah semua byte masuk antrean, hanya menunggu jika slot penuh. */
+        fun kirim(src: ByteArray, off: Int, len: Int) {
+            if (!siap) {
+                kirimLama(src, off, len)
+                return
+            }
+            var sudah = 0
+            while (sudah < len) {
+                if (bebas.isEmpty()) tungguSatu()
+                val s = bebas.removeAt(bebas.lastIndex)
+                val n = minOf(KIRIM_POTONGAN, len - sudah)
+                val b = penyangga[s]
+                b.clear()
+                b.put(src, off + sudah, n)
+                b.flip()
+                if (!permintaan[s].queue(b, n)) {
+                    bebas.add(s)
+                    throw AdbPushException(
+                        AlasanGagal.PUTUS,
+                        tr("USB putus saat mengirim ke perangkat.", "USB disconnected while sending to the device.")
+                    )
+                }
+                berjalan.add(s)
+                sudah += n
+            }
+        }
+
+        /** Menunggu semua potongan yang masih antre, lalu menutup UsbRequest. Aman dipanggil walau pengiriman sudah gagal. */
+        fun tutup() {
+            runCatching { while (berjalan.isNotEmpty()) tungguSatu() }
+            for (s in berjalan) runCatching { permintaan[s].cancel() }
+            for (r in permintaan) runCatching { r.close() }
+        }
+
+        /** Menunggu satu potongan selesai, lalu mengembalikan slotnya ke daftar bebas. */
+        private fun tungguSatu() {
+            val hasil = conn.requestWait()
+                ?: throw AdbPushException(
+                    AlasanGagal.PUTUS,
+                    tr("USB putus saat mengirim ke perangkat.", "USB disconnected while sending to the device.")
+                )
+            val s = permintaan.indexOfFirst { it === hasil }
+            if (s < 0 || !berjalan.remove(s)) {
+                throw AdbPushException(AlasanGagal.GAGAL, tr("Balasan USB tidak dikenal.", "Unknown USB reply."))
+            }
+            bebas.add(s)
+        }
+
+        /** Jalur cadangan: bulkTransfer per potongan 16 KB, sama seperti cara lama. */
+        private fun kirimLama(src: ByteArray, off: Int, len: Int) {
+            var sudah = 0
+            while (sudah < len) {
+                val n = minOf(KIRIM_POTONGAN, len - sudah)
+                System.arraycopy(src, off + sudah, cadangan, 0, n)
+                val r = conn.bulkTransfer(ep, cadangan, n, DATA_TIMEOUT)
+                if (r != n) {
+                    throw AdbPushException(
+                        AlasanGagal.PUTUS,
+                        tr("Gagal kirim ke perangkat ($r dari $n byte). USB putus?",
+                            "Failed to send to the device ($r of $n bytes). Is USB disconnected?")
+                    )
+                }
+                sudah += n
+            }
+        }
+    }
 
     private val epIn: UsbEndpoint
     private val epOut: UsbEndpoint
@@ -82,6 +173,15 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
 
     /** Diisi true saat perangkat membalas "OKAY" untuk satu file. */
     private var syncSelesai = false
+
+    /** Diisi true saat pesan WRTE KIRIM FILE sudah dikirim, sedangkan OKAY-nya belum diterima. */
+    private var okayTertunda = false
+
+    /** Penampung KIRIM FILE: paket sync digabung di sini sampai penuh, lalu dikirim sebagai satu WRTE. Hanya KIRIM FILE. */
+    private var wadahKirim = ByteArray(0)
+
+    /** Jumlah byte yang sudah terisi di [wadahKirim]. */
+    private var isiWadahKirim = 0
 
     /** Codename perangkat dari pesan koneksi. Kosong jika pesan tidak memuatnya. */
     var codename = ""
@@ -240,40 +340,50 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
             throw AdbPushException(AlasanGagal.GAGAL, tr("Nama file terlalu panjang.", "The file name is too long."))
         }
         syncSelesai = false
+        okayTertunda = false
+        // Ukuran WRTE mengikuti batas hp penerima, paling besar 1 MB
+        wadahKirim = ByteArray(minOf(peerMaxData, ADB_HOST_MAX_KIRIM))
+        isiWadahKirim = 0
         var remoteId = 0
+        val pengirim = PengirimKirim(conn, epOut)
         try {
-            remoteId = syncOpen(localId)
+            remoteId = syncOpen(pengirim, localId)
             val buf = ByteArray(8 + SYNC_DATA_MAX)
             // Permintaan SEND: "SEND", panjang, lalu "tujuan,mode"
             syncHeader(buf, "SEND", spec.size)
             spec.copyInto(buf, 8)
-            syncKirim(localId, remoteId, buf, 8 + spec.size)
-            // Isi file dikirim per paket DATA, lalu DONE membawa waktu ubah
+            tulisWadah(pengirim, localId, remoteId, buf, 8 + spec.size)
+            // Isi file dikirim per paket DATA, lalu DONE membawa waktu ubah.
+            // Paket-paket digabung dulu sampai satu WRTE penuh (seperti adb), baru dikirim sekali.
+            // Selagi WRTE sebelumnya masih dikirim lewat USB, potongan file berikutnya sudah dibaca.
             var terkirim = 0L
-            while (true) {
-                val n = bacaPenuh(isi, buf, 8, SYNC_DATA_MAX)
-                if (n == 0) break
+            var n = bacaPenuh(isi, buf, 8, SYNC_DATA_MAX)
+            while (n > 0) {
                 syncHeader(buf, "DATA", n)
-                syncKirim(localId, remoteId, buf, 8 + n)
+                tulisWadah(pengirim, localId, remoteId, buf, 8 + n)
                 terkirim += n
                 onProgress(terkirim)
+                n = bacaPenuh(isi, buf, 8, SYNC_DATA_MAX)
             }
             syncHeader(buf, "DONE", mtime.toInt())
-            syncKirim(localId, remoteId, buf, 8)
-            syncTungguJawaban(localId, remoteId)
+            tulisWadah(pengirim, localId, remoteId, buf, 8)
+            kirimWadah(pengirim, localId, remoteId)
+            syncTungguOkay(pengirim, localId, remoteId)
+            syncTungguJawaban(pengirim, localId, remoteId)
         } catch (e: AdbException) {
             throw AdbPushException(AlasanGagal.PUTUS, e.message ?: "")
         } catch (e: IOException) {
             throw AdbPushException(AlasanGagal.GAGAL, e.message ?: "")
         } finally {
-            if (remoteId != 0) runCatching { writeMsg(ADB_CLSE, localId, remoteId) }
+            if (remoteId != 0) runCatching { kirimMsg(pengirim, ADB_CLSE, localId, remoteId) }
+            pengirim.tutup()
         }
     }
 
     /** Membuka layanan "sync:". Mengembalikan id perangkat untuk pesan berikutnya. */
-    private fun syncOpen(localId: Int): Int {
+    private fun syncOpen(pengirim: PengirimKirim, localId: Int): Int {
         val svc = "sync:\u0000".toByteArray(Charsets.US_ASCII)
-        writeMsg(ADB_OPEN, localId, 0, svc, 0, svc.size)
+        kirimMsg(pengirim, ADB_OPEN, localId, 0, svc, 0, svc.size)
         while (true) {
             val m = syncBaca(localId)
             if (m.cmd == ADB_OKAY) return m.arg0
@@ -286,25 +396,56 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
         }
     }
 
-    /** Mengirim [len] byte dari [data] sebagai pesan WRTE. Tiap potongan menunggu OKAY sebelum lanjut. */
-    private fun syncKirim(localId: Int, remoteId: Int, data: ByteArray, len: Int) {
-        val potongan = minOf(peerMaxData, SYNC_PAKET_MAX)
-        var off = 0
-        while (off < len) {
-            val n = minOf(potongan, len - off)
-            writeMsg(ADB_WRTE, localId, remoteId, data, off, n)
-            syncTungguOkay(localId, remoteId)
-            off += n
+    /**
+     * Menambahkan [len] byte dari awal [data] ke penampung KIRIM FILE. Penampung yang penuh langsung dikirim
+     * sebagai satu WRTE. Paket DATA boleh terbagi dua WRTE, karena layanan sync membaca isinya sebagai aliran.
+     */
+    private fun tulisWadah(pengirim: PengirimKirim, localId: Int, remoteId: Int, data: ByteArray, len: Int) {
+        var posisi = 0
+        while (posisi < len) {
+            val n = minOf(len - posisi, wadahKirim.size - isiWadahKirim)
+            data.copyInto(wadahKirim, isiWadahKirim, posisi, posisi + n)
+            isiWadahKirim += n
+            posisi += n
+            if (isiWadahKirim == wadahKirim.size) kirimWadah(pengirim, localId, remoteId)
         }
     }
 
+    /**
+     * Mengirim isi penampung sebagai satu WRTE, lalu mengosongkannya. Protokol ADB hanya menerima satu WRTE
+     * sebelum dibalas OKAY, jadi OKAY pesan sebelumnya ditunggu dulu. Checksum dihitung sebelum menunggu,
+     * supaya USB tidak ikut menunggu perhitungan itu. Hanya untuk KIRIM FILE.
+     */
+    private fun kirimWadah(pengirim: PengirimKirim, localId: Int, remoteId: Int) {
+        if (isiWadahKirim == 0) return
+        val sum = checksum(wadahKirim, 0, isiWadahKirim)
+        if (okayTertunda) syncTungguOkay(pengirim, localId, remoteId)
+        kirimMsg(pengirim, ADB_WRTE, localId, remoteId, wadahKirim, 0, isiWadahKirim, sum)
+        okayTertunda = true
+        isiWadahKirim = 0
+    }
+
+    /**
+     * Sama seperti writeMsg, tetapi isinya lewat [pengirim] dan tidak menunggu tiap potongan selesai. Hanya untuk KIRIM FILE.
+     * [sum] adalah checksum data yang sudah dihitung. Jika tidak diisi, checksum dihitung di sini.
+     */
+    private fun kirimMsg(pengirim: PengirimKirim, cmd: Int, arg0: Int, arg1: Int, data: ByteArray = ADB_NO_DATA, off: Int = 0, len: Int = 0, sum: Int = checksum(data, off, len)) {
+        val h = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
+        h.putInt(cmd).putInt(arg0).putInt(arg1).putInt(len).putInt(sum).putInt(cmd xor -1)
+        pengirim.kirim(h.array(), 0, 24)
+        if (len > 0) pengirim.kirim(data, off, len)
+    }
+
     /** Menunggu OKAY untuk pesan WRTE kita. Jika perangkat lebih dulu mengirim FAIL, langsung dilaporkan. */
-    private fun syncTungguOkay(localId: Int, remoteId: Int) {
+    private fun syncTungguOkay(pengirim: PengirimKirim, localId: Int, remoteId: Int) {
         while (true) {
             val m = syncBaca(localId)
-            if (m.cmd == ADB_OKAY) return
+            if (m.cmd == ADB_OKAY) {
+                okayTertunda = false
+                return
+            }
             if (m.cmd == ADB_WRTE) {
-                writeMsg(ADB_OKAY, localId, remoteId)
+                kirimMsg(pengirim, ADB_OKAY, localId, remoteId)
                 syncCekBalasan(m.data)
             } else if (m.cmd == ADB_CLSE) {
                 throw AdbPushException(
@@ -316,11 +457,11 @@ class AdbSideload(private val conn: UsbDeviceConnection, private val iface: UsbI
     }
 
     /** Menunggu balasan akhir setelah DONE. "OKAY" berarti file tersimpan, "FAIL" berarti gagal. */
-    private fun syncTungguJawaban(localId: Int, remoteId: Int) {
+    private fun syncTungguJawaban(pengirim: PengirimKirim, localId: Int, remoteId: Int) {
         while (!syncSelesai) {
             val m = syncBaca(localId)
             if (m.cmd == ADB_WRTE) {
-                writeMsg(ADB_OKAY, localId, remoteId)
+                kirimMsg(pengirim, ADB_OKAY, localId, remoteId)
                 syncCekBalasan(m.data)
             } else if (m.cmd == ADB_CLSE) {
                 throw AdbPushException(
